@@ -7,7 +7,7 @@ import anthropic
 
 BASE_URL = "https://openrouter.ai/api"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
-DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning:free"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning"
 MAX_TOKENS = 8000  # the longest single reply
 
 # OpenRouter runs this search on its own servers and charges for it, even with a free model.
@@ -56,8 +56,8 @@ def ask_model(client, model, instructions, messages, tools):
             when = f"{datetime.fromtimestamp(int(reset) / 1000):%d %b %H:%M}" if reset else "later"
             raise HarnessError(
                 "You used all of today's free requests on OpenRouter. This limit covers every "
-                f"free model. It resets: {when} (your time). To continue now, add credits at "
-                "https://openrouter.ai/settings/credits"
+                f"free model. It resets: {when} (your time). To continue now, use a "
+                f"paid model, for example {DEFAULT_MODEL}."
             )
         raise HarnessError(
             f"{model} is busy or you reached its limit. Wait a minute, or pick another model."

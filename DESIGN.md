@@ -48,10 +48,13 @@ uv run my-harness -p "say hi in three words"
 
 - **OpenRouter through Anthropic's message format.** The tutorial uses Anthropic's format, and
   OpenRouter accepts it. We can change the model without changing the loop.
-- **Default model: Nemotron 3.5 Lightning (free).** The tutorial suggests Gemma 4 31B. In our test
-  on 24 December 2026, Gemma answered 1 of 6 calls and Nemotron answered 6 of 6.
-- **Free models share a daily limit.** On that date it was 50 requests per account, and each model
-  call is one request. The error message names this limit and its reset time.
+- **Default model: Nemotron 3.5 Lightning (paid).** It needs OpenRouter credits. On 24 December
+  2026 it cost $0.025 per million tokens sent and $0.10 per million received.
+- **Why not a free model:** all free models share a daily limit per account. It was 50 requests a
+  day, and each model call is one request. One small bug fix took 12. To use the free version, add
+  `--model nvidia/nemotron-3.5-lightning:free`.
+- **Why not Gemma 4 31B (free), which the tutorial suggests:** in our test on the same date, it
+  answered 1 of 6 calls. Free Nemotron answered 6 of 6.
 - **Replies are kept exactly as they came back.** Later requests must repeat them unchanged.
 - **Every tool request gets an answer**, even when the tool fails or does not exist. A missing
   answer breaks every later request.
@@ -86,7 +89,7 @@ uv run my-harness -p "say hi in three words"
   model, and `AGENTS.md` if it exists. A change to `AGENTS.md` works from the next session.
 - **`/model` adds a note to the next message.** It does not change the instructions.
 - **Every request asks for caching.** Anthropic's models on OpenRouter cache only when asked. The
-  default free model caches on its own, once the conversation passes about 2,100 tokens.
+  free Nemotron model caches on its own, once the conversation passes about 2,100 tokens.
 - **Each model call shows its tokens on stderr:** sent, cached and received.
 - **`/context` totals are exact, and its parts are estimates.** The provider reports only the total.
 - **Only `AGENTS.md` in the start folder counts.** The agent does not look in parent folders.
