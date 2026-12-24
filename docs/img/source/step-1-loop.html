@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Step 1</title><link rel="stylesheet" href="style.css"><style>
+.g{display:grid;grid-template-columns:300px 1fr 390px 1fr 390px;margin-top:44px;align-items:center}
+.box{height:290px;display:flex;flex-direction:column;justify-content:center;padding:0 32px;gap:10px}
+.box b{font-size:38px}.box span{color:#cfe3db}
+.you{background:#d7f0e6;border-radius:16px}.you span{color:#35564c}
+.a{display:flex;flex-direction:column;gap:46px;align-items:center;text-align:center;font-weight:600;font-size:23px;line-height:1.25}
+.rep{color:#a4531d;margin:-26px 0}
+.s{display:grid;grid-template-columns:repeat(5,1fr);gap:20px}
+.s .card{border-top:8px solid #d9793b;height:150px}.s .card:last-child{border-color:#2c7a63;background:#d7f0e6}
+.s b{display:block;margin-bottom:6px}
+</style><h1>The loop: the model decides, the agent does</h1><div class="sub">The model can only write text. Your agent does the work and reports back.</div>
+<div class="g"><div class="box you"><b>You</b><span>Give a task</span></div>
+<div class="a"><div>Task<br><svg class="orange" width="120" height="36" viewBox="0 0 120 36"><path d="M6 18H112M98 5 113 18 98 31"/></svg></div><div><svg class="green" width="120" height="36" viewBox="0 0 120 36"><path d="M114 18H8M22 5 7 18 22 31"/></svg><br>Answer</div></div>
+<div class="box dark"><b>Model</b><span>Decides the next step</span></div>
+<div class="a"><div>"Do this"<br><svg class="orange" width="150" height="36" viewBox="0 0 150 36"><path d="M6 18H142M128 5 143 18 128 31"/></svg></div><div class="rep">Repeat<br>until done</div><div><svg class="orange" width="150" height="36" viewBox="0 0 150 36"><path d="M144 18H8M22 5 7 18 22 31"/></svg><br>Result</div></div>
+<div class="box dark"><b>Your agent</b><span>Opens files and runs commands on your Mac</span></div></div>
+<h2>Example: fix a bug</h2><div class="s"><div class="card"><b>1. Find</b>Look for the right file</div><div class="card"><b>2. Read</b>See the mistake</div><div class="card"><b>3. Edit</b>Change one line</div><div class="card"><b>4. Run</b>Check that it works</div><div class="card"><b>Done</b>The model asks for nothing more</div></div>

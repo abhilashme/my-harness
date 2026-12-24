@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}
+body{width:1600px;height:1090px;background:#eef3f1;color:#14302a;font-family:Inter,"Helvetica Neue","Liberation Sans",Arial,sans-serif;padding:56px 64px}
+h1{font-size:50px;letter-spacing:-1px}
+.sub{font-size:25px;color:#48635c;margin-top:10px}
+.g{display:grid;grid-template-columns:1fr 300px 1fr;gap:0 36px;margin-top:38px}
+.h{font-size:26px;font-weight:700;margin-bottom:14px;height:34px}
+.win{background:#14302a;border-radius:16px;height:240px;padding:22px 24px;color:#fff}
+.cmd{font:22px "DejaVu Sans Mono",Menlo,monospace;color:#ffd27a;margin-bottom:20px}
+.b{font-size:25px;padding:12px 20px;border-radius:18px;width:fit-content;margin-bottom:14px}
+.you{background:#d7f0e6;color:#14302a;margin-left:auto;border-bottom-right-radius:4px}
+.ag{background:#2c5a4e;border-bottom-left-radius:4px}
+.ar{height:104px;display:flex;align-items:center;justify-content:center;gap:16px;font-size:23px;font-weight:600}
+.book{background:#fffdf5;border-radius:6px 16px 16px 6px;height:318px;border-left:26px solid #d9793b;box-shadow:0 6px 18px #14302a22;padding:18px 26px}
+.book b{display:block;margin-bottom:6px;font-size:23px;color:#a4531d}
+.l{padding-left:12px;font-size:25px;height:54px;display:flex;align-items:center;border-bottom:2px solid #d5e3ea;gap:16px}
+.l i{font-style:normal;color:#8a9a95;width:20px}
+.new{background:linear-gradient(90deg,#ffe7ae,#ffe7ae00)}
+.mid{text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.closed{height:240px;border:4px dashed #9db3ac;border-radius:16px;color:#48635c;font-size:25px;line-height:1.35;gap:16px}
+.stay{height:318px;font-size:25px;line-height:1.35;gap:18px}
+.f{margin-top:34px;display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.f div{background:#fff;border-radius:12px;padding:16px 22px;font-size:23px;line-height:1.4}
+.f code{font:700 23px "DejaVu Sans Mono",Menlo,monospace;display:block;color:#a4531d}
+</style>
+<h1>How your agent remembers a chat</h1>
+<div class="sub">The model forgets everything. The notebook on your Mac does not.</div>
+<div class="g">
+ <div class="h">1. You chat</div><div class="h" style="text-align:center">2. You close it</div><div class="h">3. You continue</div>
+ <div class="win"><div class="cmd">my-harness</div><div class="b you">Remember 42</div><div class="b ag">ok</div></div>
+ <div class="mid closed"><svg width="76" height="76" viewBox="0 0 76 76" fill="none" stroke="#c2553a" stroke-width="9" stroke-linecap="round"><path d="M16 16 60 60M60 16 16 60"/></svg><div>The chat is gone<br>from the model</div></div>
+ <div class="win"><div class="cmd">my-harness -c</div><div class="b you">Which number?</div><div class="b ag">42</div></div>
+ <div class="ar"><svg width="34" height="74" viewBox="0 0 34 74" fill="none" stroke="#d9793b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 5V67M5 54 17 68 29 54"/></svg>Every message is written down</div>
+ <div></div>
+ <div class="ar"><svg width="34" height="74" viewBox="0 0 34 74" fill="none" stroke="#2c7a63" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 69V7M5 20 17 6 29 20"/></svg>First, the agent reads the old lines</div>
+ <div class="book"><b>Notebook (the log file)</b><div class="l new"><i>1</i>You: Remember 42</div><div class="l new"><i>2</i>Agent: ok</div><div class="l"></div><div class="l"></div></div>
+ <div class="mid stay"><svg width="230" height="44" viewBox="0 0 230 44" fill="none" stroke="#d9793b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22H220M204 7 222 22 204 37"/></svg><div><strong>The notebook stays</strong><br>on your Mac</div></div>
+ <div class="book"><b>Same notebook, new lines added</b><div class="l"><i>1</i>You: Remember 42</div><div class="l"><i>2</i>Agent: ok</div><div class="l new"><i>3</i>You: Which number?</div><div class="l new"><i>4</i>Agent: 42</div></div>
+</div>
+<div class="f"><div><code>my-harness</code>Start a new notebook</div><div><code>my-harness -c</code>Open the last notebook</div><div><code>my-harness -r</code>Choose a notebook from a list</div></div>

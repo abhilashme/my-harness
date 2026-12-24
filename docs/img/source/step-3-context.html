@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Step 3</title><link rel="stylesheet" href="style.css"><style>
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;margin-top:36px;align-items:start}
+.g h2{margin:0 0 14px}
+.r{border-radius:10px;height:62px;display:flex;align-items:center;padding:0 22px;margin-bottom:8px}
+.f{background:#14302a;color:#fff}.o{background:#d5e2dd}.n{background:#ffe0a0;font-weight:600}
+.key{display:flex;gap:40px;margin-top:26px}.key span{display:flex;align-items:center;gap:12px}.key i{width:34px;height:34px;border-radius:8px}
+</style><h1>What the model sees on every call</h1><div class="sub">The model remembers nothing, so your agent sends everything again each time.</div>
+<div class="key"><span><i class="f"></i>Fixed for the whole chat</span><span><i class="o"></i>Sent before</span><span><i class="n"></i>New</span></div>
+<div class="g"><div><h2>Call 1</h2><div class="r f">Rules</div><div class="r f">Your AGENTS.md</div><div class="r f">Tool manuals</div><div class="r n">You: Fix the bug</div></div>
+<div><h2>Call 2</h2><div class="r f">Rules</div><div class="r f">Your AGENTS.md</div><div class="r f">Tool manuals</div><div class="r o">You: Fix the bug</div><div class="r n">Model: Read the file</div><div class="r n">Result: the file text</div></div>
+<div><h2>Call 3</h2><div class="r f">Rules</div><div class="r f">Your AGENTS.md</div><div class="r f">Tool manuals</div><div class="r o">You: Fix the bug</div><div class="r o">Model: Read the file</div><div class="r o">Result: the file text</div><div class="r n">Model: Edit the file</div><div class="r n">Result: edited</div></div></div>
+<div class="foot"><div class="card"><strong>The main rule</strong>Never change what was already sent. Add new lines at the end.</div><div class="card"><strong>Why it saves money</strong>If the start stays the same, the provider can reuse it at a lower price.</div></div>

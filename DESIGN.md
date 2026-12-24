@@ -43,10 +43,14 @@ uv run my-harness -p "say hi in three words"
 - `sessions.py`: saves each chat and opens it again.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
+- `docs/img/`: the picture for each step. Their sources are in `docs/img/source/`. After a change,
+  run `node render.js` there. It needs Node.js and Playwright, a tool that controls a browser.
 
 ## Decisions
 
 ### Step 1: the loop
+
+![You give the model a task. The model asks your agent to do something, the agent sends back the result, and this repeats until the model has an answer.](docs/img/step-1-loop.png)
 
 - **OpenRouter through Anthropic's message format.** The tutorial uses Anthropic's format, and
   OpenRouter accepts it. We can change the model without changing the loop.
@@ -68,6 +72,8 @@ uv run my-harness -p "say hi in three words"
 
 ### Step 2: tools
 
+![The five tools are read, write, edit, bash and find. Below them, an error tells the model to read a file first, and its second edit works.](docs/img/step-2-tools.png)
+
 - **Five tools: read, write, edit, bash, find.** Their manuals are at the top of `tools.py`.
 - **Edits replace exact text.** The text must appear only once, unless the model sets
   `replace_all`.
@@ -84,6 +90,8 @@ uv run my-harness -p "say hi in three words"
 
 ### Step 3: the context window
 
+![Three calls to the model. The rules, AGENTS.md and tool manuals stay the same each time, and new messages are added at the end.](docs/img/step-3-context.png)
+
 - **Never change what was already sent.** New information goes at the end. The provider can then
   reuse what it has read (the cache), and the model's earlier reasoning stays valid. The one
   exception is a turn that stops before any reply: we remove it from the end.
@@ -97,6 +105,8 @@ uv run my-harness -p "say hi in three words"
 - **Only `AGENTS.md` in the start folder counts.** The agent does not look in parent folders.
 
 ### Step 4: sessions
+
+![Each message is written to a log file on your Mac. After you close the agent, my-harness -c reads the old lines and continues the chat.](docs/img/step-4-sessions.png)
 
 - **Every message is saved the moment it happens.** After a crash, only the reply or command that
   was in progress is lost.

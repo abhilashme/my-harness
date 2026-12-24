@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Step 2</title><link rel="stylesheet" href="style.css"><style>
+.t{display:grid;grid-template-columns:repeat(5,1fr);gap:20px;margin-top:40px}
+.t .dark{padding:26px 24px;height:208px}.t svg{stroke:#ffd27a;stroke-width:4;display:block;margin-bottom:16px}
+.t code{font-size:29px;font-weight:700;display:block;margin-bottom:6px}
+.t span{color:#cfe3db;font-size:23px}
+.e{display:grid;grid-template-columns:1fr 60px 1fr 60px 1fr 60px 1fr;align-items:center}
+.e .card{height:196px;border-top:8px solid #d9793b}.e svg{margin:auto}
+.e .bad{border-color:#c2553a;background:#fbe9e4}.e .ok{border-color:#2c7a63;background:#d7f0e6}
+.e b{display:block;margin-bottom:8px}
+</style><h1>Five tools give the model hands</h1><div class="sub">The model asks for a tool by name. Your agent checks the request, then does it.</div>
+<div class="t">
+<div class="dark"><svg width="56" height="56" viewBox="0 0 56 56"><path d="M12 5H34L45 16V51H12ZM20 26H37M20 36H37"/></svg><code>read</code><span>Open a file</span></div>
+<div class="dark"><svg width="56" height="56" viewBox="0 0 56 56"><path d="M12 5H34L45 16V51H12ZM28 24V42M19 33H37"/></svg><code>write</code><span>Create a file</span></div>
+<div class="dark"><svg width="56" height="56" viewBox="0 0 56 56"><path d="M9 47 13 34 39 8 48 17 22 43ZM33 14 42 23"/></svg><code>edit</code><span>Replace exact text</span></div>
+<div class="dark"><svg width="56" height="56" viewBox="0 0 56 56"><path d="M5 9H51V47H5ZM14 20 22 28 14 36M28 37H40"/></svg><code>bash</code><span>Run a command</span></div>
+<div class="dark"><svg width="56" height="56" viewBox="0 0 56 56"><path d="M39 23A16 16 0 1 1 7 23 16 16 0 0 1 39 23ZM35 35 50 50"/></svg><code>find</code><span>Search the project</span></div></div>
+<h2>A good error tells the model what to do next</h2>
+<div class="e"><div class="card"><b>1. Edit</b>The model tries to change a file</div><svg class="orange" width="40" height="36" viewBox="0 0 40 36"><path d="M5 18H33M21 5 35 18 21 31"/></svg>
+<div class="card bad"><b>2. Error</b>"You have not read this file yet. Read it first, then try again."</div><svg class="orange" width="40" height="36" viewBox="0 0 40 36"><path d="M5 18H33M21 5 35 18 21 31"/></svg>
+<div class="card"><b>3. Read</b>The model follows the advice</div><svg class="orange" width="40" height="36" viewBox="0 0 40 36"><path d="M5 18H33M21 5 35 18 21 31"/></svg>
+<div class="card ok"><b>4. Edit again</b>Now the change works</div></div>
