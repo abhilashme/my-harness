@@ -50,6 +50,8 @@ uv run my-harness -p "say hi in three words"
   OpenRouter accepts it. We can change the model without changing the loop.
 - **Default model: Nemotron 3.5 Lightning (free).** The tutorial suggests Gemma 4 31B. In our test
   on 24 December 2026, Gemma answered 1 of 6 calls and Nemotron answered 6 of 6.
+- **Free models share a daily limit.** On that date it was 50 requests per account, and each model
+  call is one request. The error message names this limit and its reset time.
 - **Replies are kept exactly as they came back.** Later requests must repeat them unchanged.
 - **Every tool request gets an answer**, even when the tool fails or does not exist. A missing
   answer breaks every later request.

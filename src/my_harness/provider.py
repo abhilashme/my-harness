@@ -1,6 +1,7 @@
 """Talks to the model provider. OpenRouter accepts Anthropic's Messages format."""
 
 import os
+from datetime import datetime
 
 import anthropic
 
@@ -49,7 +50,15 @@ def ask_model(client, model, instructions, messages, tools):
         return client.messages.create(**request)
     except anthropic.AuthenticationError:
         raise HarnessError(f"OpenRouter refused the API key. Check {KEY_VARIABLE}.")
-    except anthropic.RateLimitError:
+    except anthropic.RateLimitError as error:
+        if "free-models-per-day" in str(error):
+            reset = error.response.headers.get("x-ratelimit-reset", "")  # in milliseconds
+            when = f"{datetime.fromtimestamp(int(reset) / 1000):%d %b %H:%M}" if reset else "later"
+            raise HarnessError(
+                "You used all of today's free requests on OpenRouter. This limit covers every "
+                f"free model. It resets: {when} (your time). To continue now, add credits at "
+                "https://openrouter.ai/settings/credits"
+            )
         raise HarnessError(
             f"{model} is busy or you reached its limit. Wait a minute, or pick another model."
         )

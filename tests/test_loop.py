@@ -117,6 +117,7 @@ def test_anthropic_key_is_not_sent_to_openrouter(monkeypatch):
         (400, anthropic.BadRequestError, "x is not a valid model ID", "does not exist"),
         (404, anthropic.NotFoundError, "Function not found", "not available right now"),
         (429, anthropic.RateLimitError, "slow down", "busy"),
+        (429, anthropic.RateLimitError, "free-models-per-day", "today's free requests"),
         (401, anthropic.AuthenticationError, "no", "refused the API key"),
     ],
 )
