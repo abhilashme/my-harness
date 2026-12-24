@@ -40,10 +40,14 @@ class Agent:
         """Continue the chat that the session holds."""
         self.messages = list(self.session.messages)
         self.told_model = self.session.model
+        self.used = self.session.used
         last = self.messages[-1] if self.messages else None
         if last and last["role"] == "assistant":
             # The program stopped during these calls. They still need an answer.
-            lost = "The program stopped during this call. Check what it did before you repeat it."
+            lost = (
+                "Not run, or not finished: the program stopped. Check what happened before you "
+                "repeat this call."
+            )
             calls = [block for block in last["content"] if block["type"] == "tool_use"]
             if calls:
                 self._add("user", [result(call, lost, failed=True) for call in calls])
@@ -124,7 +128,10 @@ class Agent:
             self.tokens_per_character = sent / size
             self.measured_model = self.model
         self.used = sent + usage.output_tokens
-        self.show_usage({"sent": sent, "cached": cached, "received": usage.output_tokens})
+        tokens = {"sent": sent, "cached": cached, "received": usage.output_tokens}
+        if self.session:
+            self.session.log_usage(tokens, self.model)
+        self.show_usage(tokens)
 
     def _answer(self, call, cut_off):
         self.show(call)

@@ -1,7 +1,7 @@
 """Saves each chat to a file, so you can close the agent and continue later.
 
-One file per chat. The first line describes the chat. Each later line holds one message and its
-position n. A line with an empty message removes everything from position n onward.
+One file per chat. The program only adds lines and never changes old ones. DESIGN.md explains
+the format.
 """
 
 import hashlib
@@ -28,6 +28,8 @@ class Session:
         self.about = about  # title, model, instructions and AGENTS.md at the start
         self.messages = []  # what the file holds
         self.models = []  # the model in use at each message
+        self.used = 0  # tokens in the context window after the last reply
+        self.broken_end = False  # the file ends in the middle of a line
 
     @classmethod
     def new(cls, project, model, instructions, agents_md):
@@ -37,27 +39,24 @@ class Session:
 
     @classmethod
     def load(cls, path):
-        good = 0  # bytes that we could read
-        session = None
         try:
             data = path.read_bytes()
-            for line in data.splitlines(keepends=True):
-                if not line.endswith(b"\n"):
-                    break  # the program stopped while it wrote this line
-                entry = json.loads(line)
-                if session is None:
-                    session = cls(path, entry)
-                else:
-                    session._apply(entry)
-                good += len(line)
         except OSError as error:
             raise HarnessError(f"Cannot open the saved chat: {error}")
-        except (ValueError, KeyError, TypeError):
-            pass  # a damaged line: keep everything before it
-        if session is None or "instructions" not in session.about:
+        entries = []
+        for line in data.split(b"\n"):
+            try:
+                entries.append(json.loads(line))
+            except ValueError:
+                pass  # empty, or cut off because the program stopped while it wrote the line
+        try:
+            session = cls(path, entries[0])
+            session.about["instructions"], session.about["model"]
+            for entry in entries[1:]:
+                session._apply(entry)
+        except (LookupError, TypeError, ValueError):
             raise HarnessError(f"The saved chat {path.stem} is damaged. Choose another one.")
-        if good < len(data):
-            os.truncate(path, good)  # new lines must not join the damaged one
+        session.broken_end = not data.endswith(b"\n")
         return session
 
     @property
@@ -78,8 +77,17 @@ class Session:
             entries.append({"n": len(messages), "message": None})
         for n in range(len(self.messages), len(messages)):
             entries.append({"n": n, "model": model, "message": messages[n]})
+        self._write(entries)
+
+    def log_usage(self, tokens, model):
+        """Write the tokens of one model call."""
+        self._write([{"usage": tokens, "model": model}])
+
+    def _write(self, entries):
         lines = [self.about] if not self.path.exists() else []
         data = "".join(json.dumps(line) + "\n" for line in lines + entries).encode()
+        if self.broken_end:
+            data = b"\n" + data  # do not join the line that was cut off
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             # Only your own user account may read the file.
@@ -90,10 +98,14 @@ class Session:
                 os.close(handle)
         except OSError as error:
             raise HarnessError(f"Cannot save the chat: {error}")
+        self.broken_end = False
         for entry in entries:
             self._apply(entry)
 
     def _apply(self, entry):
+        if "usage" in entry:
+            self.used = entry["usage"]["sent"] + entry["usage"]["received"]
+            return
         n = entry["n"]
         if n > len(self.messages):
             raise ValueError("a message is missing")

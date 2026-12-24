@@ -3,7 +3,7 @@
 A small coding agent in Python. It follows the 15 steps in
 [Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness).
 
-Done: step 1 (the loop), step 2 (tools) and step 3 (the context window), of 15.
+Done: step 1 (the loop), step 2 (tools), step 3 (the context window) and step 4 (sessions), of 15.
 
 > **Warning:** the agent can change files and run commands without asking you. The permission step
 > comes later. Until then, run it only in a folder that you can afford to lose. Commands are not
@@ -29,6 +29,7 @@ uv run my-harness -p "say hi in three words"
 
 - `--model NAME` picks the model at the start. `/model NAME` changes it in chat.
 - `--web` allows web search. OpenRouter charges for each search, even with a free model.
+- `-c` continues the last chat in this folder. `-r` shows a list of older chats. `-r ID` opens one.
 - `/context` shows what fills the context window: everything that the model sees on one call.
 - Put project instructions in `AGENTS.md`, in the folder where you start the agent.
 - Ctrl-C stops the current turn. `/exit` quits.
@@ -39,6 +40,7 @@ uv run my-harness -p "say hi in three words"
 - `loop.py`: the loop. Start here.
 - `tools.py`: the five tools, and the manuals that the model reads.
 - `context.py`: the instructions that the model sees, and the `/context` report.
+- `sessions.py`: saves each chat and opens it again.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
 
@@ -93,3 +95,32 @@ uv run my-harness -p "say hi in three words"
 - **Each model call shows its tokens on stderr:** sent, cached and received.
 - **`/context` totals are exact, and its parts are estimates.** The provider reports only the total.
 - **Only `AGENTS.md` in the start folder counts.** The agent does not look in parent folders.
+
+### Step 4: sessions
+
+- **Every message is saved the moment it happens.** After a crash, only the reply or command that
+  was in progress is lost.
+- **The log only grows.** The program adds lines and never changes old ones. If a crash cuts a line
+  in half, the next write starts a new line, and the reader skips the broken one.
+- **Unfinished tool calls are marked "Not run, or not finished".** A command can do part of its work
+  before a crash, so the model must check before it repeats the call.
+- **A continued chat keeps its original instructions.** News goes in the next message: today's date,
+  a reminder to read files again, and `AGENTS.md` if it changed.
+- **`-c` keeps the model that the chat used last**, unless you add `--model`.
+- **Chats belong to the folder where you started them.** They are saved in your home folder, so you
+  do not publish them with the project. Only your user account can read them.
+- **Chats are not encrypted, and nothing deletes them.** A chat contains everything that the model
+  read, including file contents. Delete the files yourself when you do not need them.
+- **Do not open the same chat in two windows.** Both would add to one file.
+
+#### The log format
+
+Each chat is one file: `~/.my-harness/sessions/FOLDER-CODE/DATE-TIME-CODE.jsonl`. Each line is one
+JSON object (a simple text format for data). There are four kinds of line:
+
+| Line | Meaning |
+|---|---|
+| `{"model", "instructions", "agents_md", "title"}` | Always first. How the chat started |
+| `{"n": 0, "model", "message": {...}}` | The message at position `n`, exactly as it is sent |
+| `{"n": 2, "message": null}` | The turn at position 2 stopped before any reply, so it is dropped |
+| `{"usage": {"sent", "cached", "received"}, "model"}` | The tokens of one model call |

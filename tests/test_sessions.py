@@ -1,3 +1,4 @@
+import json
 import stat
 import sys
 
@@ -50,13 +51,26 @@ def test_a_crash_during_a_tool_is_answered():
     file = agent.session.path
     with pytest.raises(SystemExit):
         agent.run_turn("go")
+    # Lines: about, task, usage, call, result, note. Cut the file inside the result.
     lines = file.read_text().splitlines(keepends=True)
-    file.write_text("".join(lines[:3]) + lines[3][:20])  # cut in the middle of a line
+    file.write_text("".join(lines[:4]) + lines[4][:20])
+    before = file.read_bytes()
     again, requests = start(reply(text("ok")), session=reopen())
     again.run_turn("continue")
     answer = requests[0]["messages"][2]["content"][0]
-    assert answer["tool_use_id"] == "1" and "program stopped" in answer["content"]
+    assert answer["tool_use_id"] == "1" and answer["content"].startswith("Not run")
+    assert file.read_bytes().startswith(before)  # only added, never rewritten
     assert reopen().messages == again.messages
+
+
+def test_each_call_logs_its_tokens():
+    agent, _ = start(reply(text("a")), reply(text("b")))
+    agent.run_turn("one")
+    agent.run_turn("two")
+    lines = [json.loads(line) for line in agent.session.path.read_text().splitlines()]
+    usage = {"usage": {"sent": 1, "cached": 0, "received": 1}, "model": "first"}
+    assert [line for line in lines if "usage" in line] == [usage, usage]
+    assert start(session=reopen())[0].used == 2
 
 
 def test_a_dropped_turn_does_not_come_back():
