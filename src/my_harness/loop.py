@@ -1,5 +1,7 @@
 """The loop: ask the model, run the tools it asks for, send back the results, repeat."""
 
+import json
+
 from .provider import HarnessError, ask_model
 from .tools import ToolError, check_inputs
 
@@ -7,23 +9,45 @@ MAX_TRIPS = 50  # stops a model that never finishes
 
 
 class Agent:
-    def __init__(self, client, model, tools=None, server_tools=(), show=lambda call: None):
+    def __init__(
+        self,
+        client,
+        model,
+        instructions="",
+        tools=None,
+        server_tools=(),
+        show=lambda call: None,
+        show_usage=lambda usage: None,
+    ):
         self.client = client
         self.model = model
+        self.told_model = model  # the model named in the conversation so far
+        self.instructions = instructions  # fixed for the session
         self.tools = tools or {}  # name -> (manual for the model, function to run)
-        self.server_tools = list(server_tools)  # manuals for tools the provider runs
+        # Also fixed. server_tools are the manuals for tools that the provider runs.
+        self.manuals = [manual for manual, _ in self.tools.values()] + list(server_tools)
         self.show = show  # tells the user about each tool call
-        self.messages = []
+        self.show_usage = show_usage  # tells the user the tokens of each model call
+        self.messages = []  # only grows: never change what was already sent
+        self.used = 0  # tokens in the context window after the last reply
+        self.tokens_per_character = 0.25  # a guess, until a reply gives the real rate
+        self.measured_model = None  # the model that gave that rate
 
     def run_turn(self, task):
         """Run one task to its end and return the model's answer."""
         start = len(self.messages)
+        told_before = self.told_model
+        if self.model != self.told_model:
+            # The instructions name the old model. Correct that here, not there.
+            task = f"[The model is now {self.model}.]\n\n{task}"
+            self.told_model = self.model
         self.messages.append({"role": "user", "content": task})
         try:
             return self._loop()
         except BaseException:  # includes Ctrl-C
             if len(self.messages) == start + 1:
                 del self.messages[start:]  # nothing happened yet, so forget the task
+                self.told_model = told_before
             else:
                 # Tools ran. Keep them, so the model knows what it already changed.
                 note = "[This turn stopped before you finished. Wait for the next message.]"
@@ -31,9 +55,11 @@ class Agent:
             raise
 
     def _loop(self):
-        manuals = [manual for manual, _ in self.tools.values()] + self.server_tools
         for _ in range(MAX_TRIPS):
-            reply = ask_model(self.client, self.model, self.messages, manuals)
+            reply = ask_model(
+                self.client, self.model, self.instructions, self.messages, self.manuals
+            )
+            self._count(reply.usage)
             if not reply.content:
                 raise HarnessError("The model sent an empty reply. Try again.")
             # Keep the reply exactly as it came back.
@@ -59,6 +85,17 @@ class Agent:
                     results.append(result(call, "The user stopped this call.", failed=True))
                 self.messages.append({"role": "user", "content": results})
         raise HarnessError(f"Stopped after {MAX_TRIPS} trips without a final answer.")
+
+    def _count(self, usage):
+        # The provider reports cached tokens apart from the other input tokens.
+        cached = usage.cache_read_input_tokens or 0
+        sent = usage.input_tokens + cached + (usage.cache_creation_input_tokens or 0)
+        if self.model != self.measured_model:  # each model counts tokens its own way
+            size = len(self.instructions) + len(json.dumps(self.manuals + self.messages))
+            self.tokens_per_character = sent / size
+            self.measured_model = self.model
+        self.used = sent + usage.output_tokens
+        self.show_usage({"sent": sent, "cached": cached, "received": usage.output_tokens})
 
     def _answer(self, call, cut_off):
         self.show(call)

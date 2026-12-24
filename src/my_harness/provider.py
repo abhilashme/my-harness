@@ -36,9 +36,13 @@ def connect():
     return client
 
 
-def ask_model(client, model, messages, tools):
+def ask_model(client, model, instructions, messages, tools):
     """Send the whole conversation and return one reply."""
     request = {"model": model, "max_tokens": MAX_TOKENS, "messages": messages}
+    # Reuse what the provider has already read. Some models cache only when asked.
+    request["cache_control"] = {"type": "ephemeral"}
+    if instructions:
+        request["system"] = instructions
     if tools:
         request["tools"] = tools
     try:
@@ -60,3 +64,12 @@ def ask_model(client, model, messages, tools):
         if error.status_code == 404:
             raise HarnessError(f"{model} is not available right now. Pick another model.")
         raise HarnessError(f"OpenRouter returned an error: {error}")
+
+
+def context_window(client, model):
+    """Ask OpenRouter how many tokens the model can hold. Return None if it does not say."""
+    try:
+        reply = client.get(f"/v1/models/{model}/endpoints", cast_to=object)
+        return min(e["context_length"] for e in reply["data"]["endpoints"])
+    except (anthropic.APIError, KeyError, TypeError, ValueError):
+        return None

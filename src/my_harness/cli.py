@@ -4,11 +4,13 @@ import argparse
 import json
 import sys
 
+from .context import report, write_instructions
 from .loop import Agent
 from .provider import DEFAULT_MODEL, WEB_SEARCH, HarnessError, connect
 from .tools import Tools
 
 HELP = """/model [name]  show or change the model
+/context       show what fills the context window
 /help          show this list
 /exit          quit
 Ctrl-C         stop the current turn"""
@@ -24,7 +26,13 @@ def main():
         parser.error("-p needs a task, for example: -p \"say hi\"")
     try:
         agent = Agent(
-            connect(), args.model, Tools().menu, [WEB_SEARCH] if args.web else [], show_call
+            connect(),
+            args.model,
+            write_instructions(".", args.model),
+            Tools().menu,
+            [WEB_SEARCH] if args.web else [],
+            show_call,
+            show_usage,
         )
         if args.p is None:
             chat(agent)
@@ -40,6 +48,15 @@ def show_call(call):
     """Show each action on stderr, so stdout holds only the answer."""
     details = json.dumps(call["input"], ensure_ascii=False)
     print(f"-> {call['name']} {details[:150]}", file=sys.stderr, flush=True)
+
+
+def show_usage(tokens):
+    print(
+        f"   [tokens: {tokens['sent']:,} sent, {tokens['cached']:,} of them cached, "
+        f"{tokens['received']:,} received]",
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def chat(agent):
@@ -73,6 +90,8 @@ def command(agent, line):
     if name == "/model":
         agent.model = value.strip() or agent.model
         print(f"Model: {agent.model}")
+    elif name == "/context":
+        print(report(agent))
     elif name == "/help":
         print(HELP)
     else:

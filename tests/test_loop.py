@@ -44,7 +44,7 @@ def agent_with(*replies, tools=None):
         return item
 
     client = SimpleNamespace(messages=SimpleNamespace(create=create))
-    return Agent(client, "fake", tools)
+    return Agent(client, "fake", tools=tools)
 
 
 def test_runs_tools_until_the_model_stops_asking():

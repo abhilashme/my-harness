@@ -3,7 +3,7 @@
 A small coding agent in Python. It follows the 15 steps in
 [Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness).
 
-Done: step 1 (the loop) and step 2 (tools), of 15.
+Done: step 1 (the loop), step 2 (tools) and step 3 (the context window), of 15.
 
 > **Warning:** the agent can change files and run commands without asking you. The permission step
 > comes later. Until then, run it only in a folder that you can afford to lose. Commands are not
@@ -29,6 +29,8 @@ uv run my-harness -p "say hi in three words"
 
 - `--model NAME` picks the model at the start. `/model NAME` changes it in chat.
 - `--web` allows web search. OpenRouter charges for each search, even with a free model.
+- `/context` shows what fills the context window: everything that the model sees on one call.
+- Put project instructions in `AGENTS.md`, in the folder where you start the agent.
 - Ctrl-C stops the current turn. `/exit` quits.
 - `uv run pytest -q` runs the tests. They use a fake model, so they need no key.
 
@@ -36,6 +38,7 @@ uv run my-harness -p "say hi in three words"
 
 - `loop.py`: the loop. Start here.
 - `tools.py`: the five tools, and the manuals that the model reads.
+- `context.py`: the instructions that the model sees, and the `/context` report.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
 
@@ -71,3 +74,17 @@ uv run my-harness -p "say hi in three words"
 - **Web search is off by default**, because it costs money. On 24 December 2026, OpenRouter listed
   about $0.007 per search. We tested that a request with `--web` works, but not a real search.
 - **Tool calls show on stderr.** With `-p`, stdout still holds only the answer.
+
+### Step 3: the context window
+
+- **Never change what was already sent.** New information goes at the end. The provider can then
+  reuse what it has read (the cache), and the model's earlier reasoning stays valid. The one
+  exception is a turn that stops before any reply: we remove it from the end.
+- **Instructions are written once per session.** They hold a few rules, the system, folder, date and
+  model, and `AGENTS.md` if it exists. A change to `AGENTS.md` works from the next session.
+- **`/model` adds a note to the next message.** It does not change the instructions.
+- **Every request asks for caching.** Anthropic's models on OpenRouter cache only when asked. The
+  default free model caches on its own, once the conversation passes about 2,100 tokens.
+- **Each model call shows its tokens on stderr:** sent, cached and received.
+- **`/context` totals are exact, and its parts are estimates.** The provider reports only the total.
+- **Only `AGENTS.md` in the start folder counts.** The agent does not look in parent folders.
