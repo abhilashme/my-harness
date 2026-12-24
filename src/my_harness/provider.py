@@ -1,0 +1,56 @@
+"""Talks to the model provider. OpenRouter accepts Anthropic's Messages format."""
+
+import os
+
+import anthropic
+
+BASE_URL = "https://openrouter.ai/api"
+KEY_VARIABLE = "OPENROUTER_API_KEY"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning:free"
+MAX_TOKENS = 8000  # the longest single reply
+
+KEY_HELP = f"""No API key found. To set one up:
+  1. Create a key at https://openrouter.ai/keys
+  2. In your terminal, run:  read -rs {KEY_VARIABLE} && export {KEY_VARIABLE}
+  3. Paste the key and press Enter. The key does not show on the screen.
+Never save the key in this project."""
+
+
+class HarnessError(Exception):
+    """A problem to show the user as a plain message, not a crash."""
+
+
+def connect():
+    key = os.environ.get(KEY_VARIABLE, "").strip()
+    if not key:
+        raise HarnessError(KEY_HELP)
+    client = anthropic.Anthropic(base_url=BASE_URL, auth_token=key, max_retries=4)
+    # The library also picks up ANTHROPIC_API_KEY. Do not send that key to OpenRouter.
+    client.api_key = None
+    return client
+
+
+def ask_model(client, model, messages, tools):
+    """Send the whole conversation and return one reply."""
+    request = {"model": model, "max_tokens": MAX_TOKENS, "messages": messages}
+    if tools:
+        request["tools"] = tools
+    try:
+        return client.messages.create(**request)
+    except anthropic.AuthenticationError:
+        raise HarnessError(f"OpenRouter refused the API key. Check {KEY_VARIABLE}.")
+    except anthropic.RateLimitError:
+        raise HarnessError(
+            f"{model} is busy or you reached its limit. Wait a minute, or pick another model."
+        )
+    except anthropic.APIConnectionError:
+        raise HarnessError("Cannot reach OpenRouter. Check your internet connection.")
+    except anthropic.APIStatusError as error:
+        if "not a valid model" in str(error):
+            raise HarnessError(
+                f"The model '{model}' does not exist. See https://openrouter.ai/models "
+                "and pick one with --model, or with /model in chat."
+            )
+        if error.status_code == 404:
+            raise HarnessError(f"{model} is not available right now. Pick another model.")
+        raise HarnessError(f"OpenRouter returned an error: {error}")
