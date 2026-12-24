@@ -3,7 +3,8 @@
 A small coding agent in Python. It follows the 15 steps in
 [Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness).
 
-Done: step 1 (the loop), step 2 (tools), step 3 (the context window) and step 4 (sessions), of 15.
+Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
+(sessions) and step 5 (compaction), of 15.
 
 > **Warning:** the agent can change files and run commands without asking you. The permission step
 > comes later. Until then, run it only in a folder that you can afford to lose. Commands are not
@@ -30,6 +31,8 @@ uv run my-harness -p "say hi in three words"
 - `--model NAME` picks the model at the start. `/model NAME` changes it in chat.
 - `--web` allows web search. OpenRouter charges for each search, even with a free model.
 - `-c` continues the last chat in this folder. `-r` shows a list of older chats. `-r ID` opens one.
+- `/compact` replaces the chat with a summary now. `--compact-at TOKENS` sets the size at which this
+  happens on its own. The smallest value is 2,000.
 - `/context` shows what fills the context window: everything that the model sees on one call.
 - Put project instructions in `AGENTS.md`, in the folder where you start the agent.
 - Ctrl-C stops the current turn. `/exit` quits.
@@ -41,6 +44,7 @@ uv run my-harness -p "say hi in three words"
 - `tools.py`: the five tools, and the manuals that the model reads.
 - `context.py`: the instructions that the model sees, and the `/context` report.
 - `sessions.py`: saves each chat and opens it again.
+- `compaction.py`: replaces a long chat with a summary.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
 - `docs/img/`: the picture for each step. Their sources are in `docs/img/source/`. After a change,
@@ -93,8 +97,8 @@ uv run my-harness -p "say hi in three words"
 ![Three calls to the model. The rules, AGENTS.md and tool manuals stay the same each time, and new messages are added at the end.](docs/img/step-3-context.png)
 
 - **Never change what was already sent.** New information goes at the end. The provider can then
-  reuse what it has read (the cache), and the model's earlier reasoning stays valid. The one
-  exception is a turn that stops before any reply: we remove it from the end.
+  reuse what it has read (the cache), and the model's earlier reasoning stays valid. There are two
+  exceptions. We remove a turn that stops before any reply, and a summary replaces a long chat.
 - **Instructions are written once per session.** They hold a few rules, the system, folder, date and
   model, and `AGENTS.md` if it exists. A change to `AGENTS.md` works from the next session.
 - **`/model` adds a note to the next message.** It does not change the instructions.
@@ -126,11 +130,39 @@ uv run my-harness -p "say hi in three words"
 #### The log format
 
 Each chat is one file: `~/.my-harness/sessions/FOLDER-CODE/DATE-TIME-CODE.jsonl`. Each line is one
-JSON object (a simple text format for data). There are four kinds of line:
+JSON object (a simple text format for data). There are five kinds of line:
 
 | Line | Meaning |
 |---|---|
 | `{"model", "instructions", "agents_md", "title"}` | Always first. How the chat started |
 | `{"n": 0, "model", "message": {...}}` | The message at position `n`, exactly as it is sent |
 | `{"n": 2, "message": null}` | The turn at position 2 stopped before any reply, so it is dropped |
+| `{"compact": [...], "model"}` | A summary replaced all messages before this line. Positions start again from this list |
 | `{"usage": {"sent", "cached", "received"}, "model"}` | The tokens of one model call |
+
+### Step 5: compaction
+
+![The chat fills the model's desk up to a limit. The model writes a summary, which replaces the chat and frees space. The log file still keeps every word.](docs/img/step-5-compaction.png)
+
+Compaction means that a summary takes the place of a long conversation.
+
+- **It happens before a model call, when the next request would reach the limit.** The size is the
+  last exact count plus an estimate of what is new.
+- **The limit is 100,000 tokens**, or 75% of the model's window if that is less. `--compact-at`
+  changes it. `/context` shows it.
+- **A tool call and its result stay together.** The check runs only after every call has its result.
+- **Claude models write the summary on Anthropic's servers.** We use Anthropic's
+  [compaction on demand](https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand)
+  (a beta). It returns a signed block, which we send back unchanged as the first message.
+- **OpenRouter does not offer this for every Claude model.** On 24 December 2026 it worked with
+  Sonnet 5.6, but OpenRouter refused it for Haiku 5.5. The agent then asks for a normal summary.
+- **Other models get a request to write the summary as text.** They may not call tools for it.
+- **After `/model`, a signed block becomes normal text**, because another model may not accept it.
+- **The user's request follows the summary, word for word, but not as the last words.** In our first
+  version it came last. Nemotron took it as a new order, and read and summarized one file 28 times.
+- **After a summary, the model gets five replies before the next one in the same turn**, unless the
+  chat reaches the normal limit. This also stops such circles when your own limit is very small.
+- **A failed summary changes nothing.** The chat continues, and the agent tries again later.
+- **The log keeps everything.** The summary is one more line, and a continued chat starts there.
+- **A summary loses details.** With a tiny limit, Nemotron always kept the code from a big file, but
+  in two of three runs it reported 700 entries instead of 699. Without a summary it was correct.

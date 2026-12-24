@@ -2,10 +2,12 @@
 
 import json
 
-from .provider import HarnessError, ask_model
+from .compaction import SMALL_CHAT, continue_task, default_limit, summarize, without_block
+from .provider import HarnessError, ask_model, context_window
 from .tools import ToolError, check_inputs
 
 MAX_TRIPS = 50  # stops a model that never finishes
+ROOM_TO_WORK = 5  # replies between two summaries in one turn, if the window allows it
 
 
 class Agent:
@@ -19,6 +21,8 @@ class Agent:
         show=lambda call: None,
         show_usage=lambda usage: None,
         session=None,
+        limit=None,
+        tell=lambda text: None,
     ):
         self.client = client
         self.model = model
@@ -29,7 +33,13 @@ class Agent:
         self.manuals = [manual for manual, _ in self.tools.values()] + list(server_tools)
         self.show = show  # tells the user about each tool call
         self.show_usage = show_usage  # tells the user the tokens of each model call
-        self.messages = []  # only grows: never change what was already sent
+        self.messages = []  # only grows, until a summary replaces it
+        self.limit = limit  # compact at this many tokens. None: choose one for the model
+        self.limits = {}  # model -> the limit that we chose
+        self.compactions = 0
+        self.summarized = False  # did this turn already get a summary?
+        self.wait_until = 0  # after a failed summary, wait for this many messages
+        self.tell = tell  # shows a short notice to the user
         self.session = session  # saves the messages, if there is one
         self.notes = []  # news to add to the next message
         self.used = 0  # tokens in the context window after the last reply
@@ -63,7 +73,10 @@ class Agent:
 
     def run_turn(self, task):
         """Run one task to its end and return the model's answer."""
-        start = len(self.messages)
+        if self.model != self.told_model:
+            self._use_plain_summary()
+        start, compactions = len(self.messages), self.compactions
+        self.summarized = False
         if self.session:
             self.session.about.setdefault("title", task)
         told_before, notes_before = self.told_model, self.notes
@@ -75,9 +88,9 @@ class Agent:
         self.notes = []
         try:
             self._add("user", "\n\n".join([*notes, task]))
-            return self._loop()
+            return self._loop(task)
         except BaseException:  # includes Ctrl-C
-            if len(self.messages) == start + 1:
+            if len(self.messages) == start + 1 and self.compactions == compactions:
                 del self.messages[start:]  # nothing happened yet, so forget the task
                 self.told_model, self.notes = told_before, notes_before
                 self._save()
@@ -87,8 +100,81 @@ class Agent:
                 self._add("user", note)
             raise
 
-    def _loop(self):
+    def size(self):
+        """Estimate the tokens of the next request."""
+        if not self.used:
+            text = self.instructions + json.dumps(self.manuals + self.messages)
+            return round(len(text) * self.tokens_per_character)
+        new = []  # what the model has not seen yet
+        for message in reversed(self.messages):
+            if message["role"] == "assistant":
+                break
+            new.append(message)
+        return self.used + round(len(json.dumps(new)) * self.tokens_per_character)
+
+    def current_limit(self):
+        return self.limit or self.safe_limit()
+
+    def safe_limit(self):
+        """The limit that we choose when the user sets none."""
+        if self.model not in self.limits:
+            self.limits[self.model] = default_limit(context_window(self.client, self.model))
+        return self.limits[self.model]
+
+    def _too_long(self):
+        if self.messages[-1]["role"] != "user" or len(self.messages) < self.wait_until:
+            return False
+        replies = sum(m["role"] == "assistant" for m in self.messages[1:])
+        if not replies:
+            return False  # there is nothing new to summarize
+        size = self.size()
+        if not self.limit and size < SMALL_CHAT:
+            return False
+        if size < self.current_limit():
+            return False
+        if self.summarized and replies < ROOM_TO_WORK:
+            # With a tiny limit, one big file fills the chat again at once. Without this rule,
+            # the model could read and summarize the same file forever.
+            return size >= self.safe_limit()
+        return True
+
+    def compact(self, task=None):
+        """Replace the conversation with a summary. Return False if that failed."""
+        if self.model != self.told_model:
+            self._use_plain_summary()
+        before = self.size()
+        self.tell(f"[Summarizing the chat: about {before:,} tokens]")
+        summary, reply = summarize(
+            self.client, self.model, self.instructions, self.messages, self.manuals
+        )
+        self._log(count_tokens(reply.usage))
+        if summary is None:
+            self.wait_until = len(self.messages) + 4
+            self.tell("[The model did not write a summary. The chat continues without one.]")
+            return False
+        self._replace([summary, continue_task(task)] if task else [summary])
+        self.tell(f"[Summary done: now about {self.size():,} tokens]")
+        return True
+
+    def _use_plain_summary(self):
+        """Only the model that wrote a signed summary can surely read it."""
+        messages = without_block(self.messages)
+        if messages is not self.messages:
+            self._replace(messages)
+
+    def _replace(self, messages):
+        self.messages = messages
+        self.used = 0
+        self.wait_until = 0
+        self.compactions += 1
+        if self.session:
+            self.session.compact(messages, self.model)
+
+    def _loop(self, task):
         for _ in range(MAX_TRIPS):
+            # Every tool call has its result here, so a summary cannot separate them.
+            if self._too_long():
+                self.summarized = self.compact(task) or self.summarized
             reply = ask_model(
                 self.client, self.model, self.instructions, self.messages, self.manuals
             )
@@ -120,15 +206,15 @@ class Agent:
         raise HarnessError(f"Stopped after {MAX_TRIPS} trips without a final answer.")
 
     def _count(self, usage):
-        # The provider reports cached tokens apart from the other input tokens.
-        cached = usage.cache_read_input_tokens or 0
-        sent = usage.input_tokens + cached + (usage.cache_creation_input_tokens or 0)
+        tokens = count_tokens(usage)
         if self.model != self.measured_model:  # each model counts tokens its own way
             size = len(self.instructions) + len(json.dumps(self.manuals + self.messages))
-            self.tokens_per_character = sent / size
+            self.tokens_per_character = tokens["sent"] / size
             self.measured_model = self.model
-        self.used = sent + usage.output_tokens
-        tokens = {"sent": sent, "cached": cached, "received": usage.output_tokens}
+        self.used = tokens["sent"] + tokens["received"]
+        self._log(tokens)
+
+    def _log(self, tokens):
         if self.session:
             self.session.log_usage(tokens, self.model)
         self.show_usage(tokens)
@@ -149,6 +235,21 @@ class Agent:
         except Exception as error:
             text = f"{type(error).__name__}: {error}. Check the inputs or try another way."
             return result(call, text, failed=True)
+
+
+def count_tokens(usage):
+    """Add up the tokens. The provider reports cached tokens apart from the other input."""
+    total = {"sent": 0, "cached": 0, "received": 0}
+    usage = usage.to_dict()
+    # Anthropic reports the work on a summary only as separate steps.
+    steps = [step for step in usage.get("iterations") or [] if step["type"] == "compaction"]
+    for part in steps or [usage]:
+        cached = part.get("cache_read_input_tokens") or 0
+        written = part.get("cache_creation_input_tokens") or 0
+        total["sent"] += part["input_tokens"] + cached + written
+        total["cached"] += cached
+        total["received"] += part["output_tokens"]
+    return total
 
 
 def result(call, output, failed=False):

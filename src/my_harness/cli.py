@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 
+from .compaction import MIN_LIMIT
 from .context import (
     news_after_resume,
     read_project_instructions,
@@ -16,6 +17,7 @@ from .sessions import Session, describe, saved_sessions
 from .tools import Tools
 
 HELP = """/model [name]  show or change the model
+/compact       replace the chat with a summary now
 /context       show what fills the context window
 /help          show this list
 /exit          quit
@@ -32,7 +34,15 @@ def main():
         "-r", metavar="ID", nargs="?", const="", help="choose an older chat in this folder"
     )
     parser.add_argument("--web", action="store_true", help="allow web search (costs money)")
+    parser.add_argument(
+        "--compact-at",
+        metavar="TOKENS",
+        type=int,
+        help="summarize the chat at this size. Default: 100000, or less for small models",
+    )
     args = parser.parse_args()
+    if args.compact_at is not None and args.compact_at < MIN_LIMIT:
+        parser.error(f"--compact-at must be {MIN_LIMIT} or more")
     if args.p is not None and not args.p.strip():
         parser.error("-p needs a task, for example: -p \"say hi\"")
     try:
@@ -52,6 +62,8 @@ def main():
             show_call,
             show_usage,
             session,
+            args.compact_at,
+            show_notice,
         )
         if old:
             agent.resume(news_after_resume(old.about.get("agents_md", ""), agents_md))
@@ -108,6 +120,10 @@ def show_usage(tokens):
     )
 
 
+def show_notice(text):
+    print(f"   {text}", file=sys.stderr, flush=True)
+
+
 def chat(agent):
     print(f"Model: {agent.model}. Type /help for commands.")
     while True:
@@ -121,13 +137,13 @@ def chat(agent):
             continue
         if not line:
             continue
-        if line.startswith("/"):
-            if line == "/exit":
-                break
-            command(agent, line)
-            continue
+        if line == "/exit":
+            break
         try:
-            print(agent.run_turn(line))
+            if line.startswith("/"):
+                command(agent, line)
+            else:
+                print(agent.run_turn(line))
         except KeyboardInterrupt:
             print("\nStopped. Files that already changed stay changed.")
         except HarnessError as error:
@@ -141,6 +157,11 @@ def command(agent, line):
     if name == "/model":
         agent.model = value.strip() or agent.model
         print(f"Model: {agent.model}")
+    elif name == "/compact":
+        if any(message["role"] == "assistant" for message in agent.messages[1:]):
+            agent.compact()
+        else:
+            print("There is nothing new to summarize.")
     elif name == "/context":
         print(report(agent))
     elif name == "/help":

@@ -16,6 +16,9 @@ WEB_SEARCH = {
     "parameters": {"max_uses": 3, "max_results": 5},
 }
 
+# Anthropic's name for the version of its compaction that we use.
+COMPACTION_BETA = "compact-2026-09-04"
+
 KEY_HELP = f"""No API key found. To set one up:
   1. Create a key at https://openrouter.ai/keys
   2. In your terminal, run:  read -rs {KEY_VARIABLE} && export {KEY_VARIABLE}
@@ -25,6 +28,10 @@ Never save the key in this project."""
 
 class HarnessError(Exception):
     """A problem to show the user as a plain message, not a crash."""
+
+
+class NotSupported(HarnessError):
+    """The provider does not offer Anthropic's compaction for this model."""
 
 
 def connect():
@@ -37,9 +44,30 @@ def connect():
     return client
 
 
-def ask_model(client, model, instructions, messages, tools):
+def has_summary_block(messages):
+    """Does the conversation start with a summary that Anthropic's servers wrote?"""
+    first = messages[0]["content"] if messages else None
+    return isinstance(first, list) and first[0].get("type") == "compaction"
+
+
+def ask_model(
+    client,
+    model,
+    instructions,
+    messages,
+    tools,
+    max_tokens=MAX_TOKENS,
+    tool_choice=None,
+    compact=False,
+):
     """Send the whole conversation and return one reply."""
-    request = {"model": model, "max_tokens": MAX_TOKENS, "messages": messages}
+    request = {"model": model, "max_tokens": max_tokens, "messages": messages}
+    if compact:
+        request["extra_body"] = {"compaction": {"type": "summarize"}}
+    if compact or has_summary_block(messages):
+        request["extra_headers"] = {"anthropic-beta": COMPACTION_BETA}
+    if tool_choice:
+        request["tool_choice"] = tool_choice
     # Reuse what the provider has already read. Some models cache only when asked.
     request["cache_control"] = {"type": "ephemeral"}
     if instructions:
@@ -70,6 +98,8 @@ def ask_model(client, model, instructions, messages, tools):
                 f"The model '{model}' does not exist. See https://openrouter.ai/models "
                 "and pick one with --model, or with /model in chat."
             )
+        if compact and error.status_code == 400:
+            raise NotSupported(str(error))
         if error.status_code == 404:
             raise HarnessError(f"{model} is not available right now. Pick another model.")
         raise HarnessError(f"OpenRouter returned an error: {error}")

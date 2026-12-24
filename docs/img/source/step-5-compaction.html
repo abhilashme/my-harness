@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.g{display:grid;grid-template-columns:1fr 250px 1fr;gap:0 36px;margin-top:36px}
+.h{font-weight:700;margin-bottom:14px}
+.desk{height:470px;padding:22px 24px;position:relative;display:flex;flex-direction:column;gap:12px}
+.p{background:#fffdf5;color:#14302a;border-radius:8px;padding:0 18px;height:52px;display:flex;align-items:center}
+.top{background:#2c5a4e;color:#fff}
+.big{height:180px;background:#ffe7ae}
+.sum{background:#d7f0e6;height:138px;display:block;padding:14px 18px}
+.free{flex:1;border:3px dashed #5d8378;border-radius:8px;color:#a9c9bf;display:flex;align-items:center;justify-content:center}
+.limit{position:absolute;left:0;right:0;bottom:66px;border-top:5px dashed #ff9d7d}
+.limit span{position:absolute;right:24px;top:12px;color:#ffb59c;font-weight:700}
+.mid{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px}
+.book{margin-top:34px;background:#fffdf5;border-left:26px solid #d9793b;border-radius:6px 16px 16px 6px;box-shadow:0 6px 18px #14302a22;padding:20px 28px}
+.book b{color:#a4531d}
+.row{display:flex;gap:12px;margin-top:14px}
+.row div{background:#eef3f1;border-radius:8px;padding:10px 18px}
+.row .n{background:#d7f0e6;font-weight:700}
+</style>
+<h1>What happens when a chat gets too long</h1>
+<div class="sub">The model has a desk of a limited size. A summary clears the desk, so the work can continue.</div>
+<div class="g">
+ <div class="h">1. The desk is almost full</div><div></div><div class="h">2. The desk has space again</div>
+ <div class="dark desk"><div class="p top">Rules and tool manuals</div><div class="p">You: What is the code in this file?</div><div class="p">Agent: I will read the file</div><div class="p big">The whole file, 700 lines</div><div class="limit"><span>Your limit</span></div></div>
+ <div class="mid"><svg width="200" height="44" viewBox="0 0 200 44" class="orange"><path d="M6 22H190M174 7 192 22 174 37"/></svg><div><strong>The model writes<br>a summary</strong></div></div>
+ <div class="dark desk"><div class="p top">Rules and tool manuals</div><div class="p sum"><strong>Summary</strong><br>The file says: the code is 7719.<br>Next: tell the user.</div><div class="p">Your request, word for word</div><div class="free">Free space</div></div>
+</div>
+<div class="book"><b>The notebook on your Mac still keeps every word</b><div class="row"><div>Your question</div><div>Agent reads the file</div><div>The whole file</div><div class="n">Summary: a continued chat starts here</div></div></div>
+<div class="foot"><div class="card"><strong>Automatic</strong>At 100,000 tokens. A token is a piece of a word.</div><div class="card"><strong class="cmd">/compact</strong>Make a summary now</div><div class="card"><strong class="cmd">--compact-at 3000</strong>Set your own limit</div></div>

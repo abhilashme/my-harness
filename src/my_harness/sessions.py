@@ -79,6 +79,10 @@ class Session:
             entries.append({"n": n, "model": model, "message": messages[n]})
         self._write(entries)
 
+    def compact(self, messages, model):
+        """Write the summary. The older lines stay, but a continued chat starts here."""
+        self._write([{"compact": messages, "model": model}])
+
     def log_usage(self, tokens, model):
         """Write the tokens of one model call."""
         self._write([{"usage": tokens, "model": model}])
@@ -105,6 +109,11 @@ class Session:
     def _apply(self, entry):
         if "usage" in entry:
             self.used = entry["usage"]["sent"] + entry["usage"]["received"]
+            return
+        if "compact" in entry:
+            self.messages = list(entry["compact"])
+            self.models = [entry["model"]] * len(self.messages)
+            self.used = 0  # unknown until the next reply
             return
         n = entry["n"]
         if n > len(self.messages):

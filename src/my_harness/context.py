@@ -5,6 +5,7 @@ import platform
 from datetime import date
 from pathlib import Path
 
+from .compaction import default_limit
 from .provider import HarnessError, context_window
 
 RULES = """You are a coding agent. You work on the user's project through your tools.
@@ -68,6 +69,7 @@ def report(agent):
         lines.append(f"{'Window':<22}{window:>10,}  ({used / window:.1%} used)")
     else:
         lines.append("Window: OpenRouter did not report a size for this model.")
+    lines.append(f"{'Summary at':<22}{agent.limit or default_limit(window):>10,}")
     if not agent.used:
         lines.append("Send a message first to get the exact total.")
     return "\n".join(lines)
