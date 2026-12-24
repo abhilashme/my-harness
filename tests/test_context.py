@@ -5,7 +5,7 @@ import pytest
 from test_loop import call, manual, reply, text
 
 from my_harness import context
-from my_harness.context import report, write_instructions
+from my_harness.context import read_project_instructions, report, write_instructions
 from my_harness.loop import Agent
 
 
@@ -25,10 +25,12 @@ def recording_agent(*replies, tools=None):
 
 
 def test_instructions_include_agents_md_when_it_exists(tmp_path):
-    plain = write_instructions(tmp_path, "some/model")
+    plain = write_instructions(tmp_path, "some/model", "")
     assert str(tmp_path) in plain and "some/model" in plain and "AGENTS.md" not in plain
+    assert read_project_instructions(tmp_path) == ""
     (tmp_path / "AGENTS.md").write_text("Always answer in French")
-    assert write_instructions(tmp_path, "some/model").endswith("Always answer in French")
+    project = read_project_instructions(tmp_path)
+    assert write_instructions(tmp_path, "some/model", project).endswith("Always answer in French")
 
 
 def test_nothing_already_sent_ever_changes():

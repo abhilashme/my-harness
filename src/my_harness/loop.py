@@ -18,6 +18,7 @@ class Agent:
         server_tools=(),
         show=lambda call: None,
         show_usage=lambda usage: None,
+        session=None,
     ):
         self.client = client
         self.model = model
@@ -29,29 +30,57 @@ class Agent:
         self.show = show  # tells the user about each tool call
         self.show_usage = show_usage  # tells the user the tokens of each model call
         self.messages = []  # only grows: never change what was already sent
+        self.session = session  # saves the messages, if there is one
+        self.notes = []  # news to add to the next message
         self.used = 0  # tokens in the context window after the last reply
         self.tokens_per_character = 0.25  # a guess, until a reply gives the real rate
         self.measured_model = None  # the model that gave that rate
 
+    def resume(self, news):
+        """Continue the chat that the session holds."""
+        self.messages = list(self.session.messages)
+        self.told_model = self.session.model
+        last = self.messages[-1] if self.messages else None
+        if last and last["role"] == "assistant":
+            # The program stopped during these calls. They still need an answer.
+            lost = "The program stopped during this call. Check what it did before you repeat it."
+            calls = [block for block in last["content"] if block["type"] == "tool_use"]
+            if calls:
+                self._add("user", [result(call, lost, failed=True) for call in calls])
+        self.notes = [news]
+
+    def _add(self, role, content):
+        self.messages.append({"role": role, "content": content})
+        self._save()
+
+    def _save(self):
+        if self.session:
+            self.session.save(self.messages, self.model)
+
     def run_turn(self, task):
         """Run one task to its end and return the model's answer."""
         start = len(self.messages)
-        told_before = self.told_model
+        if self.session:
+            self.session.about.setdefault("title", task)
+        told_before, notes_before = self.told_model, self.notes
+        notes = list(self.notes)
         if self.model != self.told_model:
             # The instructions name the old model. Correct that here, not there.
-            task = f"[The model is now {self.model}.]\n\n{task}"
+            notes.append(f"[The model is now {self.model}.]")
             self.told_model = self.model
-        self.messages.append({"role": "user", "content": task})
+        self.notes = []
         try:
+            self._add("user", "\n\n".join([*notes, task]))
             return self._loop()
         except BaseException:  # includes Ctrl-C
             if len(self.messages) == start + 1:
                 del self.messages[start:]  # nothing happened yet, so forget the task
-                self.told_model = told_before
+                self.told_model, self.notes = told_before, notes_before
+                self._save()
             else:
                 # Tools ran. Keep them, so the model knows what it already changed.
                 note = "[This turn stopped before you finished. Wait for the next message.]"
-                self.messages.append({"role": "user", "content": note})
+                self._add("user", note)
             raise
 
     def _loop(self):
@@ -64,7 +93,7 @@ class Agent:
                 raise HarnessError("The model sent an empty reply. Try again.")
             # Keep the reply exactly as it came back.
             blocks = [block.to_dict() for block in reply.content]
-            self.messages.append({"role": "assistant", "content": blocks})
+            self._add("assistant", blocks)
 
             cut_off = reply.stop_reason == "max_tokens"
             calls = [block for block in blocks if block["type"] == "tool_use"]
@@ -83,7 +112,7 @@ class Agent:
                 # After Ctrl-C, the calls that did not finish still need an answer.
                 for call in calls[len(results) :]:
                     results.append(result(call, "The user stopped this call.", failed=True))
-                self.messages.append({"role": "user", "content": results})
+                self._add("user", results)
         raise HarnessError(f"Stopped after {MAX_TRIPS} trips without a final answer.")
 
     def _count(self, usage):

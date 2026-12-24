@@ -4,9 +4,15 @@ import argparse
 import json
 import sys
 
-from .context import report, write_instructions
+from .context import (
+    news_after_resume,
+    read_project_instructions,
+    report,
+    write_instructions,
+)
 from .loop import Agent
 from .provider import DEFAULT_MODEL, WEB_SEARCH, HarnessError, connect
+from .sessions import Session, describe, saved_sessions
 from .tools import Tools
 
 HELP = """/model [name]  show or change the model
@@ -19,21 +25,37 @@ Ctrl-C         stop the current turn"""
 def main():
     parser = argparse.ArgumentParser(prog="my-harness", description="A small coding agent.")
     parser.add_argument("-p", metavar="TASK", help="run one task, print the answer and exit")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="default: %(default)s")
+    parser.add_argument("--model", help=f"default: {DEFAULT_MODEL}")
+    resume = parser.add_mutually_exclusive_group()
+    resume.add_argument("-c", action="store_true", help="continue the last chat in this folder")
+    resume.add_argument(
+        "-r", metavar="ID", nargs="?", const="", help="choose an older chat in this folder"
+    )
     parser.add_argument("--web", action="store_true", help="allow web search (costs money)")
     args = parser.parse_args()
     if args.p is not None and not args.p.strip():
         parser.error("-p needs a task, for example: -p \"say hi\"")
     try:
+        client = connect()
+        agents_md = read_project_instructions(".")
+        old = find_session(args)
+        model = args.model or (old.model if old else DEFAULT_MODEL)
+        session = old or Session.new(
+            ".", model, write_instructions(".", model, agents_md), agents_md
+        )
         agent = Agent(
-            connect(),
-            args.model,
-            write_instructions(".", args.model),
+            client,
+            model,
+            session.about["instructions"],
             Tools().menu,
             [WEB_SEARCH] if args.web else [],
             show_call,
             show_usage,
+            session,
         )
+        if old:
+            agent.resume(news_after_resume(old.about.get("agents_md", ""), agents_md))
+            print(f"Continuing: {old.about.get('title', '')[:60]}", file=sys.stderr)
         if args.p is None:
             chat(agent)
         else:
@@ -42,6 +64,33 @@ def main():
         sys.exit(str(error))  # prints to stderr, exit code 1
     except KeyboardInterrupt:
         sys.exit(130)
+
+
+def find_session(args):
+    """Return the saved chat that the user wants, or None for a new chat."""
+    if not args.c and args.r is None:
+        return None
+    files = saved_sessions(".")
+    if not files:
+        raise HarnessError("No saved chats in this folder. Start without -c or -r.")
+    if args.c:
+        return Session.load(files[0])
+    if args.r:
+        matches = [file for file in files if file.stem.startswith(args.r)]
+        if len(matches) != 1:
+            raise HarnessError(f"{len(matches)} chats match '{args.r}'. Use -r alone for a list.")
+        return Session.load(matches[0])
+    if args.p is not None:
+        raise HarnessError("With -p, use -c, or give -r the ID of a chat.")
+    for number, file in enumerate(files[:20], 1):
+        print(f"{number:>3}  {describe(file)}")
+    try:
+        choice = input("Number of the chat to continue: ").strip()
+    except EOFError:
+        choice = ""
+    if not choice.isdecimal() or not 1 <= int(choice) <= len(files[:20]):
+        raise HarnessError("That is not a number from the list. Nothing was opened.")
+    return Session.load(files[int(choice) - 1])
 
 
 def show_call(call):
@@ -66,7 +115,7 @@ def chat(agent):
             line = input("\n> ").strip()
         except EOFError:
             print()
-            return
+            break
         except KeyboardInterrupt:
             print("\nType /exit to quit.")
             continue
@@ -74,7 +123,7 @@ def chat(agent):
             continue
         if line.startswith("/"):
             if line == "/exit":
-                return
+                break
             command(agent, line)
             continue
         try:
@@ -83,6 +132,8 @@ def chat(agent):
             print("\nStopped. Files that already changed stay changed.")
         except HarnessError as error:
             print(error)
+    if agent.messages:
+        print("Chat saved. To continue it, run: my-harness -c")
 
 
 def command(agent, line):
