@@ -9,6 +9,12 @@ KEY_VARIABLE = "OPENROUTER_API_KEY"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning:free"
 MAX_TOKENS = 8000  # the longest single reply
 
+# OpenRouter runs this search on its own servers and charges for it, even with a free model.
+WEB_SEARCH = {
+    "type": "openrouter:web_search",
+    "parameters": {"max_uses": 3, "max_results": 5},
+}
+
 KEY_HELP = f"""No API key found. To set one up:
   1. Create a key at https://openrouter.ai/keys
   2. In your terminal, run:  read -rs {KEY_VARIABLE} && export {KEY_VARIABLE}
