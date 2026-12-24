@@ -16,11 +16,12 @@ from .provider import DEFAULT_MODEL, WEB_SEARCH, HarnessError, connect
 from .sessions import Session, describe, saved_sessions
 from .tools import Tools
 
-HELP = """/model [name]  show or change the model
-/compact       replace the chat with a summary now
-/context       show what fills the context window
-/help          show this list
-/exit          quit
+HELP = """/model [name]         show or change the model
+/compact              replace the chat with a summary now
+/compact-at [tokens]  show or change the size at which that happens on its own
+/context              show what fills the context window
+/help                 show this list
+/exit                 quit
 Ctrl-C         stop the current turn"""
 
 
@@ -152,6 +153,17 @@ def chat(agent):
         print("Chat saved. To continue it, run: my-harness -c")
 
 
+def set_limit(agent, value):
+    number = value.replace(",", "")
+    if value == "normal":
+        agent.limit = None
+    elif number.isdecimal() and int(number) >= MIN_LIMIT:
+        agent.limit = int(number)
+    elif value:
+        print(f"Not changed. Give a number of {MIN_LIMIT:,} or more, or the word normal.")
+    print(f"The chat is summarized at {agent.current_limit():,} tokens.")
+
+
 def command(agent, line):
     name, _, value = line.partition(" ")
     if name == "/model":
@@ -162,6 +174,8 @@ def command(agent, line):
             agent.compact()
         else:
             print("There is nothing new to summarize.")
+    elif name == "/compact-at":
+        set_limit(agent, value.strip())
     elif name == "/context":
         print(report(agent))
     elif name == "/help":

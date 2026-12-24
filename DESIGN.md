@@ -31,8 +31,10 @@ uv run my-harness -p "say hi in three words"
 - `--model NAME` picks the model at the start. `/model NAME` changes it in chat.
 - `--web` allows web search. OpenRouter charges for each search, even with a free model.
 - `-c` continues the last chat in this folder. `-r` shows a list of older chats. `-r ID` opens one.
-- `/compact` replaces the chat with a summary now. `--compact-at TOKENS` sets the size at which this
-  happens on its own. The smallest value is 2,000.
+- `/compact` replaces the chat with a summary now.
+- `/compact-at TOKENS` sets the size at which this happens on its own. The smallest value is 2,000.
+  `/compact-at normal` goes back to the normal limit. At the start, use `--compact-at TOKENS`. The
+  agent does not save this number, so it lasts until you close the agent.
 - `/context` shows what fills the context window: everything that the model sees on one call.
 - Put project instructions in `AGENTS.md`, in the folder where you start the agent.
 - Ctrl-C stops the current turn. `/exit` quits.
@@ -149,7 +151,7 @@ Compaction means that a summary takes the place of a long conversation.
 - **It happens before a model call, when the next request would reach the limit.** The size is the
   last exact count plus an estimate of what is new.
 - **The limit is 100,000 tokens**, or 75% of the model's window if that is less. `--compact-at`
-  changes it. `/context` shows it.
+  or `/compact-at` changes it. `/context` shows it.
 - **A tool call and its result stay together.** The check runs only after every call has its result.
 - **Claude models write the summary on Anthropic's servers.** We use Anthropic's
   [compaction on demand](https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand)
