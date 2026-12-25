@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.g{display:grid;grid-template-columns:410px 1fr 410px;gap:0 34px;margin-top:36px}
+.h{font-weight:700;margin-bottom:14px}
+.win{height:430px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.b{padding:12px 20px;border-radius:18px;width:fit-content;max-width:330px}
+.you{background:#d7f0e6;color:#14302a;margin-left:auto;border-bottom-right-radius:4px}
+.ag{background:#2c5a4e;border-bottom-left-radius:4px}
+.cap{margin-top:auto;color:#a9c9bf;font-size:23px}
+.mid{display:grid;grid-template-columns:70px 1fr 70px;align-items:center;gap:16px}
+.box{background:#e3b27f;border-radius:14px;padding:18px 22px 22px;height:430px}
+.box>strong{color:#14302a}
+.note{background:#fffdf5;border-radius:8px;padding:12px 18px;margin-top:14px;box-shadow:0 3px 8px #14302a22}
+.note strong{color:#a4531d;display:block}
+.idx{background:#ffe7ae}
+.d{margin-top:34px;display:grid;grid-template-columns:1fr 170px 1fr;gap:0 26px;align-items:center;background:#fff;border-radius:16px;padding:24px 28px}
+.d h3{grid-column:1/4;font-size:25px;margin-bottom:14px}
+.f{background:#eef3f1;border-radius:8px;padding:10px 18px;margin-bottom:10px}
+.f:last-child{margin-bottom:0}
+.x{color:#8a4a3a;text-decoration:line-through;text-decoration-color:#c2553a;text-decoration-thickness:3px}
+.ok{background:#d7f0e6}
+.arrow{text-align:center}
+</style>
+<h1>How your agent remembers between chats</h1>
+<div class="sub">A box of cards on your Mac. One card per topic, and every new chat starts with the list of cards.</div>
+<div class="g">
+ <div class="h">Monday: you decide</div><div class="h" style="text-align:center">The memory folder</div><div class="h">Friday: a new chat</div>
+ <div class="dark win"><div class="b you">We use Postgres, not SQLite</div><div class="b ag">Saved</div><div class="cap">Postgres and SQLite are two kinds of database</div></div>
+ <div class="mid"><svg width="70" height="44" viewBox="0 0 70 44" class="orange"><path d="M5 22H62M46 7 64 22 46 37"/></svg>
+  <div class="box"><strong>One card per topic</strong><div class="note"><strong>database</strong>We use Postgres</div><div class="note"><strong>style</strong>Tabs, not spaces</div><div class="note idx"><strong>index: the list of cards</strong>Every new chat reads this</div></div>
+  <svg width="70" height="44" viewBox="0 0 70 44" class="green"><path d="M5 22H62M46 7 64 22 46 37"/></svg></div>
+ <div class="dark win"><div class="b you">Which database do we use?</div><div class="b ag">Postgres</div><div class="cap">It never saw the Monday chat</div></div>
+</div>
+<div class="d"><h3><span class="cmd" style="color:#a4531d">/dream</span> tidies the box</h3>
+ <div><div class="f x">We use SQLite (March)</div><div class="f">We use Postgres (December)</div><div class="f x">No releases until 1 June</div></div>
+ <div class="arrow"><svg width="150" height="44" viewBox="0 0 150 44" class="orange"><path d="M6 22H140M124 7 142 22 124 37"/></svg></div>
+ <div><div class="f ok">We use Postgres (December)</div><div style="padding:6px 18px">Old and finished facts go.<br>A copy of the old cards stays.</div></div></div>
+<div class="foot"><div class="card"><strong>It saves</strong>What you ask it to remember, and what you decide</div><div class="card"><strong>It does not save</strong>Routine work, such as a list of your files</div></div>

@@ -14,10 +14,19 @@ RULES = """You are a coding agent. You work on the user's project through your t
 - Make the smallest change that does the task.
 - After a change, run it or its tests. Report what really happened, also when it failed.
 - When a tool returns an error, follow its advice. Do not repeat the same call.
+- When the user asks you to remember something, or decides something that later sessions must know, \
+save it with remember. Save nothing else.
+- A fact or a decision is not a task. If the user only tells you one, save it, say so and stop. Do \
+not look at files, change files or run commands for it.
+- Do not install software or change anything outside the project folder unless the user asks for it.
 - Keep answers short."""
 
+MEMORY = """Your memory of this project: notes from earlier sessions, one line per note. They hold \
+what the user told you or decided, so answer from them without searching the files for proof. Use \
+recall to read a whole note. If a file that you read shows something else, tell the user."""
 
-def write_instructions(folder, model, project):
+
+def write_instructions(folder, model, project, memory=""):
     """Write the instructions once. Nothing may change them during the session."""
     folder = Path(folder).resolve()
     where = (
@@ -27,6 +36,8 @@ def write_instructions(folder, model, project):
     parts = [RULES, where]
     if project:
         parts.append(f"The project's own instructions, from AGENTS.md. Follow them:\n\n{project}")
+    if memory:
+        parts.append(f"{MEMORY}\n\n{memory}")
     return "\n\n".join(parts)
 
 
@@ -39,7 +50,7 @@ def read_project_instructions(folder):
         raise HarnessError(f"Cannot read AGENTS.md: {error}")
 
 
-def news_after_resume(before, now):
+def news_after_resume(before, now, memory_before="", memory_now=""):
     """Tell the model what changed while the chat was closed."""
     news = (
         f"[The user closed this chat and continues it now. Today is {date.today().isoformat()}. "
@@ -47,7 +58,13 @@ def news_after_resume(before, now):
     )
     if now != before:
         news += f"\n\n[AGENTS.md changed. Follow this version:\n\n{now or '(no file)'}]"
+    if memory_now != memory_before:
+        news += f"\n\n{memory_news(memory_now)}"
     return news
+
+
+def memory_news(memory):
+    return f"[Your memory changed. The notes are now:\n\n{memory or '(no notes)'}]"
 
 
 def report(agent):

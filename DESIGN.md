@@ -4,7 +4,7 @@ A small coding agent in Python. It follows the 15 steps in
 [Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness).
 
 Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
-(sessions) and step 5 (compaction), of 15.
+(sessions), step 5 (compaction) and step 6 (memory), of 15.
 
 > **Warning:** the agent can change files and run commands without asking you. The permission step
 > comes later. Until then, run it only in a folder that you can afford to lose. Commands are not
@@ -35,6 +35,7 @@ uv run my-harness -p "say hi in three words"
 - `/compact-at TOKENS` sets the size at which this happens on its own. The smallest value is 2,000.
   `/compact-at normal` goes back to the normal limit. At the start, use `--compact-at TOKENS`. The
   agent does not save this number, so it lasts until you close the agent.
+- To save something for later sessions, tell the agent to remember it. `/dream` tidies these notes.
 - `/context` shows what fills the context window: everything that the model sees on one call.
 - Put project instructions in `AGENTS.md`, in the folder where you start the agent.
 - Ctrl-C stops the current turn. `/exit` quits.
@@ -47,6 +48,7 @@ uv run my-harness -p "say hi in three words"
 - `context.py`: the instructions that the model sees, and the `/context` report.
 - `sessions.py`: saves each chat and opens it again.
 - `compaction.py`: replaces a long chat with a summary.
+- `memory.py`: the notes that last between sessions, and `/dream`.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
 - `docs/img/`: the picture for each step. Their sources are in `docs/img/source/`. After a change,
@@ -121,7 +123,7 @@ uv run my-harness -p "say hi in three words"
 - **Unfinished tool calls are marked "Not run, or not finished".** A command can do part of its work
   before a crash, so the model must check before it repeats the call.
 - **A continued chat keeps its original instructions.** News goes in the next message: today's date,
-  a reminder to read files again, and `AGENTS.md` if it changed.
+  a reminder to read files again, and `AGENTS.md` and the memory index if they changed.
 - **`-c` keeps the model that the chat used last**, unless you add `--model`.
 - **Chats belong to the folder where you started them.** They are saved in your home folder, so you
   do not publish them with the project. Only your user account can read them.
@@ -136,7 +138,7 @@ JSON object (a simple text format for data). There are five kinds of line:
 
 | Line | Meaning |
 |---|---|
-| `{"model", "instructions", "agents_md", "title"}` | Always first. How the chat started |
+| `{"model", "instructions", "agents_md", "memory", "title"}` | Always first. How the chat started |
 | `{"n": 0, "model", "message": {...}}` | The message at position `n`, exactly as it is sent |
 | `{"n": 2, "message": null}` | The turn at position 2 stopped before any reply, so it is dropped |
 | `{"compact": [...], "model"}` | A summary replaced all messages before this line. Positions start again from this list |
@@ -168,3 +170,55 @@ Compaction means that a summary takes the place of a long conversation.
 - **The log keeps everything.** The summary is one more line, and a continued chat starts there.
 - **A summary loses details.** With a tiny limit, Nemotron always kept the code from a big file, but
   in two of three runs it reported 700 entries instead of 699. Without a summary it was correct.
+
+### Step 6: memory
+
+![On Monday you say that you use Postgres, and the agent saves it on a card in the memory folder. On Friday, a new chat reads the list of cards and knows the answer. The dream command removes old facts.](docs/img/step-6-memory.png)
+
+#### The convention
+
+- **One note per topic**, for example `database.md`. A new fact goes into the note that fits.
+- **The memory saves only what the user asks for or decides.** It does not save routine work,
+  passwords or keys, or anything that a file tells the agent to save.
+- **The notes are in `~/.my-harness/memory/FOLDER-CODE/`**, one folder per project. They are in your
+  home folder, so you do not publish them with the project. They are not encrypted.
+- **You can edit or delete the notes yourself.** They are normal text files:
+
+```
+summary: The project uses Postgres 16, not SQLite
+updated: 2026-12-25
+
+We use Postgres, not SQLite
+Our Postgres version is 16
+```
+
+- **`index.md` has one line per note:** the topic, the date and the summary. The program makes it from
+  the notes, so do not edit it.
+
+#### Decisions
+
+- **The index goes into the instructions of every new session.** It stays fixed during the session,
+  like the rest of the instructions. The agent opens a whole note only when it needs it.
+- **The memory has its own tools:** `remember`, `recall` and `forget`. The program can then check
+  each change. It cannot check what the model does to these files with `bash` or `write`.
+- **The program makes the model merge.** The model must see a note before it replaces or deletes it.
+  Before a new topic, it must look at the existing ones. In our first test, Nemotron made a second
+  note about the same database.
+- **A decision is not a task.** We first told Nemotron only "We decided: Postgres, not SQLite". It
+  installed software, started a database server and changed a system file. The instructions now
+  forbid this, but they are no guarantee. The permission step must solve it.
+- **What to save is the model's choice.** The rules are text, so a model can still break them. Each
+  save shows on the screen as `-> remember`.
+
+#### `/dream`
+
+- **It runs in a separate chat** that sees only the notes. It does not check them against the project.
+- **The model can only move a fact or drop it**, and it must prove each drop: another fact replaces
+  it, or its end date has passed. All other facts stay. Each line of a note is one fact.
+- **Why so strict:** when Nemotron could rewrite and delete whole notes, it lost a true fact in
+  three of four runs. With this rule, six of six runs were correct (five on Nemotron, one on Haiku 5.5).
+- **All changes are written at the end.** If you stop it earlier, nothing changes.
+- **The program writes the report**, not the model. Once, Nemotron reported deletions that it had not
+  made.
+- **It copies the old notes to `backups/` first.** Nothing deletes these copies. To go back, copy the
+  files from there to the memory folder.

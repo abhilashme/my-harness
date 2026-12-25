@@ -14,28 +14,33 @@ from pathlib import Path
 from .provider import HarnessError
 
 
-def sessions_folder(project):
-    """Chats live in the home folder, so nobody publishes them together with the project."""
+def project_folder(kind, project):
+    """Chats and memory live in the home folder, so nobody publishes them with the project."""
     home = Path(os.environ.get("MY_HARNESS_HOME") or Path.home() / ".my-harness")
     project = Path(project).resolve()
     code = hashlib.sha256(str(project).encode()).hexdigest()[:10]
-    return home / "sessions" / f"{project.name or 'root'}-{code}"
+    return home / kind / f"{project.name or 'root'}-{code}"
 
 
 class Session:
     def __init__(self, path, about):
         self.path = path
-        self.about = about  # title, model, instructions and AGENTS.md at the start
+        self.about = about  # title, model, instructions, AGENTS.md and memory at the start
         self.messages = []  # what the file holds
         self.models = []  # the model in use at each message
         self.used = 0  # tokens in the context window after the last reply
         self.broken_end = False  # the file ends in the middle of a line
 
     @classmethod
-    def new(cls, project, model, instructions, agents_md):
+    def new(cls, project, model, instructions, agents_md, memory=""):
         name = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
-        about = {"model": model, "instructions": instructions, "agents_md": agents_md}
-        return cls(sessions_folder(project) / f"{name}.jsonl", about)
+        about = {
+            "model": model,
+            "instructions": instructions,
+            "agents_md": agents_md,
+            "memory": memory,
+        }
+        return cls(project_folder("sessions", project) / f"{name}.jsonl", about)
 
     @classmethod
     def load(cls, path):
@@ -126,7 +131,7 @@ class Session:
 
 def saved_sessions(project):
     """List the files of this project's chats, the newest first."""
-    files = sessions_folder(project).glob("*.jsonl")
+    files = project_folder("sessions", project).glob("*.jsonl")
     return sorted(files, key=lambda file: file.stat().st_mtime, reverse=True)
 
 

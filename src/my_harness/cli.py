@@ -6,12 +6,14 @@ import sys
 
 from .compaction import MIN_LIMIT
 from .context import (
+    memory_news,
     news_after_resume,
     read_project_instructions,
     report,
     write_instructions,
 )
 from .loop import Agent
+from .memory import Memory, dream
 from .provider import DEFAULT_MODEL, WEB_SEARCH, HarnessError, connect
 from .sessions import Session, describe, saved_sessions
 from .tools import Tools
@@ -19,6 +21,7 @@ from .tools import Tools
 HELP = """/model [name]         show or change the model
 /compact              replace the chat with a summary now
 /compact-at [tokens]  show or change the size at which that happens on its own
+/dream                tidy the memory: merge notes and drop old facts
 /context              show what fills the context window
 /help                 show this list
 /exit                 quit
@@ -49,16 +52,18 @@ def main():
     try:
         client = connect()
         agents_md = read_project_instructions(".")
+        memory = Memory(".")
+        index = memory.index()
         old = find_session(args)
         model = args.model or (old.model if old else DEFAULT_MODEL)
         session = old or Session.new(
-            ".", model, write_instructions(".", model, agents_md), agents_md
+            ".", model, write_instructions(".", model, agents_md, index), agents_md, index
         )
         agent = Agent(
             client,
             model,
             session.about["instructions"],
-            Tools().menu,
+            Tools().menu | memory.menu,
             [WEB_SEARCH] if args.web else [],
             show_call,
             show_usage,
@@ -67,10 +72,14 @@ def main():
             show_notice,
         )
         if old:
-            agent.resume(news_after_resume(old.about.get("agents_md", ""), agents_md))
+            about = old.about
+            news = news_after_resume(
+                about.get("agents_md", ""), agents_md, about.get("memory", ""), index
+            )
+            agent.resume(news)
             print(f"Continuing: {old.about.get('title', '')[:60]}", file=sys.stderr)
         if args.p is None:
-            chat(agent)
+            chat(agent, memory)
         else:
             print(agent.run_turn(args.p))
     except HarnessError as error:
@@ -125,7 +134,7 @@ def show_notice(text):
     print(f"   {text}", file=sys.stderr, flush=True)
 
 
-def chat(agent):
+def chat(agent, memory):
     print(f"Model: {agent.model}. Type /help for commands.")
     while True:
         try:
@@ -142,7 +151,7 @@ def chat(agent):
             break
         try:
             if line.startswith("/"):
-                command(agent, line)
+                command(agent, line, memory)
             else:
                 print(agent.run_turn(line))
         except KeyboardInterrupt:
@@ -164,7 +173,18 @@ def set_limit(agent, value):
     print(f"The chat is summarized at {agent.current_limit():,} tokens.")
 
 
-def command(agent, line):
+def tidy(agent, memory):
+    """Run /dream in a chat of its own, then tell this chat what the memory holds now."""
+    before = memory.index()
+    try:
+        print(dream(memory, agent.client, agent.model, show_call, show_usage))
+    finally:
+        after = memory.index()
+        if after != before:
+            agent.notes.append(memory_news(after))
+
+
+def command(agent, line, memory):
     name, _, value = line.partition(" ")
     if name == "/model":
         agent.model = value.strip() or agent.model
@@ -176,6 +196,8 @@ def command(agent, line):
             print("There is nothing new to summarize.")
     elif name == "/compact-at":
         set_limit(agent, value.strip())
+    elif name == "/dream":
+        tidy(agent, memory)
     elif name == "/context":
         print(report(agent))
     elif name == "/help":
