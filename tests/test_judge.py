@@ -224,6 +224,7 @@ def test_the_judge_sees_only_typed_words_and_the_action(project, monkeypatch, ca
 
 
 def test_a_continued_chat_keeps_the_typed_words(tmp_path, monkeypatch):
+    monkeypatch.setattr("my_harness.sessions.fcntl", None)  # as if the first program had ended
     monkeypatch.setenv("MY_HARNESS_HOME", str(tmp_path / "home"))
 
     def stop():

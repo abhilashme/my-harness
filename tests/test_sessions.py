@@ -17,6 +17,12 @@ def home(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
 
+
+@pytest.fixture(autouse=True)
+def no_lock(monkeypatch):
+    """These tests play a crash and the next start in one process. A real crash frees the lock."""
+    monkeypatch.setattr("my_harness.sessions.fcntl", None)
+
 def start(*replies, tools=None, session=None):
     agent, requests = recording_agent(*replies, tools=tools)
     agent.session = session or Session.new(".", "first", "Be brief.", "")

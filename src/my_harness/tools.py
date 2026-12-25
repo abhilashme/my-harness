@@ -7,6 +7,8 @@ Every error says what to try next, because the model reads the error too.
 import fnmatch
 import os
 import re
+import secrets
+import shutil
 import signal
 import subprocess
 import threading
@@ -177,8 +179,48 @@ def misses_project(command, folder):
     return (Path(folder) / "pyproject.toml").is_file()
 
 
+def replace_file(file, content):
+    """Write the new text into a second file, then swap. So a full disk cannot destroy the old one."""
+    data = content.encode()
+    old = file.stat() if file.exists() else None
+    if old and not os.access(file, os.W_OK):
+        raise PermissionError(f"{file} is read-only")
+    # A swap would break a file with two names, or change its owner.
+    if old and (not file.is_file() or old.st_nlink > 1 or old.st_uid != os.getuid()):
+        return _overwrite(file, data)
+    new = file.with_name(f".{file.name[:50]}.{secrets.token_hex(4)}.new")
+    try:
+        handle = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    except PermissionError:  # we may change this file, but not add one to its folder
+        if old:
+            return _overwrite(file, data)
+        raise
+    try:
+        with open(handle, "wb") as opened:
+            opened.write(data)
+            opened.flush()
+            os.fsync(opened.fileno())
+        if old:
+            shutil.copymode(file, new)
+        os.replace(new, file)
+    except BaseException:
+        new.unlink(missing_ok=True)
+        raise
+
+
+def _overwrite(file, data):
+    before = file.read_bytes() if file.is_file() else None
+    try:
+        file.write_bytes(data)
+    except OSError:
+        if before is not None:
+            file.write_bytes(before)  # the old text had room before
+        raise
+
+
 class Tools:
-    def __init__(self, folder=".", private=lambda file, folder, project: False):
+    def __init__(self, folder=".", private=lambda file, folder, project: False, copies=None):
+        self.copies = copies  # keeps the old text of each file, for /undo
         self.private = private  # tells find which files it may not look into
         self.folder = Path(folder).resolve()
         self.seen = {}  # path -> the content the model last saw
@@ -367,9 +409,10 @@ class Tools:
             raise ToolError(f"{file} is not a text file. Use bash to inspect it.")
 
     def _save(self, file, content):
+        if self.copies:
+            self.copies.keep(file, self._load(file) if file.exists() else None, content)
         file.parent.mkdir(parents=True, exist_ok=True)
-        with open(file, "w", encoding="utf-8", newline="") as handle:
-            handle.write(content)
+        replace_file(file, content)
         self.seen[file] = content
 
     def _must_be_seen(self, file, path):

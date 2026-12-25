@@ -70,8 +70,11 @@ def calls(client):
     return client.calls
 
 
-def check_budget(client):
+def check_budget(client, by="judge"):
     """Stop before a request if the money is gone. One last request can go a little over it."""
+    allowance = getattr(client, "allowance", None)
+    if allowance and by != "judge" and getattr(client, "budget", None) is None:
+        allowance.check()  # a judge call costs almost nothing, and must not stop in the middle
     budget = getattr(client, "budget", None)
     if budget is not None and spent(client) >= budget:
         raise HarnessError("Stopped at the spending limit.")
@@ -133,7 +136,7 @@ def ask_model(
         request["system"] = instructions
     if tools:
         request["tools"] = tools
-    check_budget(client)
+    check_budget(client, by)
     try:
         reply = client.messages.create(**request)
         pay(client, by, model, reply.usage, effort)
@@ -162,6 +165,12 @@ def ask_model(
         if error.status_code == 404:
             raise NoModel(f"{model} is not available right now.")
         raise HarnessError(f"OpenRouter returned an error: {error}")
+    except HarnessError:
+        raise  # it has a clear message already
+    except Exception as error:  # a damaged reply, or a connection that broke in the middle
+        raise HarnessError(
+            f"The reply of OpenRouter was damaged ({type(error).__name__}). Send your message again."
+        )
 
 
 def decide(client, model, state, question):

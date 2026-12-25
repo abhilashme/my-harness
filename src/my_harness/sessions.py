@@ -13,6 +13,11 @@ from pathlib import Path
 
 from .provider import HarnessError
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+
 
 def project_folder(kind, project):
     """Chats and memory live in the home folder, so nobody publishes them with the project."""
@@ -32,6 +37,8 @@ class Session:
         self.used = 0  # tokens in the context window after the last reply
         self.early_calls = []  # costs from before the file exists
         self.broken_end = False  # the file ends in the middle of a line
+        self.lock = None  # holds the file, so that only one window can use this chat
+        self.shared = False  # nobody opens this kind of log again, so it needs no lock
 
     @classmethod
     def new(cls, project, model, instructions, agents_md, memory="", kind="sessions"):
@@ -42,7 +49,46 @@ class Session:
             "agents_md": agents_md,
             "memory": memory,
         }
-        return cls(project_folder(kind, project) / f"{name}.jsonl", about)
+        session = cls(project_folder(kind, project) / f"{name}.jsonl", about)
+        session.shared = kind != "sessions"
+        return session
+
+    @classmethod
+    def open(cls, path):
+        """Load a chat and keep it for this window."""
+        first = cls(path, {})
+        first.hold()  # before we read, so that nobody can write in between
+        try:
+            session = cls.load(path)
+        except HarnessError:
+            first.release()
+            raise
+        session.lock = first.lock
+        return session
+
+    def hold(self):
+        """Two windows on one chat would overwrite each other's messages."""
+        if fcntl is None or self.lock or self.shared:
+            return
+        try:
+            file = open(self.path, "ab")
+        except OSError as error:
+            raise HarnessError(f"Cannot open the saved chat: {error}")
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            file.close()
+            raise HarnessError(
+                "This chat is open in another window. Continue it there, or start a new chat."
+            )
+        except OSError:  # some network disks know no locks
+            pass
+        self.lock = file
+
+    def release(self):
+        if self.lock:
+            self.lock.close()
+            self.lock = None
 
     @classmethod
     def load(cls, path):
@@ -118,12 +164,15 @@ class Session:
             # Only your own user account may read the file.
             handle = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
-                os.write(handle, data)
+                if os.write(handle, data) != len(data):
+                    self.broken_end = True
+                    raise OSError("the disk is full")
             finally:
                 os.close(handle)
         except OSError as error:
             raise HarnessError(f"Cannot save the chat: {error}")
         self.broken_end = False
+        self.hold()
         for entry in entries:
             self._apply(entry)
 

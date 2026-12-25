@@ -250,7 +250,7 @@ def add_options(parser):
         "--max-turns", type=turns, metavar="N", help=f"stop after so many turns. Default: {MAX_TURNS} for --goal, 50 for -p"
     )
     parser.add_argument(
-        "--max-cost", type=dollars, metavar="DOLLARS", help=f"for goals: default {MAX_COST}"
+        "--max-cost", type=dollars, metavar="DOLLARS", help=f"stop at this amount, or ask you in a chat. Default: {MAX_COST}"
     )
 
 

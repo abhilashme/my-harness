@@ -1,6 +1,7 @@
 """The loop: ask the model, run the tools it asks for, send back the results, repeat."""
 
 import json
+from collections import Counter
 
 from .compaction import SMALL_CHAT, continue_task, default_limit, summarize, without_block
 from .cost import count_tokens
@@ -9,6 +10,8 @@ from .question import PLAIN_QUESTION, asks
 from .tools import ToolError, check_inputs
 
 SHORT_ANSWER = 600  # characters
+SAME_FAILURES = 3  # the same action with the same inputs
+SAME_RESULTS = 6  # the same actions with the same results, one after the other
 MAX_TURNS = 50  # answers of the model for one task. Stops a model that never finishes
 ROOM_TO_WORK = 5  # replies between two summaries in one turn, if the window allows it
 
@@ -220,6 +223,7 @@ class Agent:
     def _loop(self, task):
         used = set()  # the tools that ran for this task
         reminded = not self.alone
+        repeats = Repeats()
         for _ in range(self.max_turns):
             # Every tool call has its result here, so a summary cannot separate them.
             if self._too_long():
@@ -252,18 +256,21 @@ class Agent:
             try:
                 for call in calls:
                     results.append(self._answer(call, cut_off))
+                repeats.see(calls, results)
             finally:
                 # After Ctrl-C, the calls that did not finish still need an answer.
                 for call in calls[len(results) :]:
                     results.append(result(call, "The user stopped this call.", failed=True))
                 self._add("user", results)
+            if repeats.problem:
+                raise Unfinished(repeats.problem)
         limit = f"{self.max_turns} turn{'' if self.max_turns == 1 else 's'}"
         raise Unfinished(f"Stopped at the limit of {limit}, before the work was finished.")
 
     def _count(self, usage):
         self.worked_model = self.model
-        tokens = count_tokens(usage)
-        if self.model != self.measured_model:  # each model counts tokens its own way
+        tokens = count_tokens(usage or {})
+        if tokens["sent"] and self.model != self.measured_model:  # each model counts tokens its own way
             size = len(self.instructions) + len(json.dumps(self.manuals + self.messages))
             self.tokens_per_character = tokens["sent"] / size
             self.measured_model = self.model
@@ -293,6 +300,30 @@ class Agent:
         except Exception as error:
             text = f"{type(error).__name__}: {error}. Check the inputs or try another way."
             return result(call, text, failed=True)
+
+
+class Repeats:
+    """Notice a model that does the same thing again and again. Each round costs money."""
+
+    def __init__(self):
+        self.failures, self.last, self.streak, self.problem = Counter(), None, 0, None
+
+    def see(self, calls, results):
+        now = [(call["name"], json.dumps(call["input"], sort_keys=True)) for call in calls]
+        failed = {key for key, answer in zip(now, results) if answer["is_error"]}
+        if any(key[0] in ("write", "edit") and key not in failed for key in now):
+            self.failures.clear()  # something changed, so another try makes sense
+        seen = now, [answer["content"] for answer in results]
+        self.streak = self.streak + 1 if seen == self.last else 1
+        self.last = seen
+        self.failures.update(failed)
+        for key, answer in zip(now, results):
+            if key in failed and self.failures[key] > 1 and isinstance(answer["content"], str):
+                answer["content"] += "\n[This exact call failed before. Do not send it again. Try another way.]"
+            if key in failed and self.failures[key] >= SAME_FAILURES:
+                self.problem = f"Stopped, because the same action failed {SAME_FAILURES} times: {key[0]} {key[1][:200]}"
+        if self.streak >= SAME_RESULTS:
+            self.problem = f"Stopped, because the agent did the same thing {SAME_RESULTS} times in a row."
 
 
 def result(call, output, failed=False):

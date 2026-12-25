@@ -22,6 +22,7 @@ All 15 are done.
 - `question.py`: the tool that asks you a question.
 - `subagent.py`: helpers that read a lot and send back a short answer.
 - `goal.py`: goal mode, for work without you.
+- `undo.py`: keeps the old text of each file, for `/undo`.
 - `judge.py`: the AI judge, and its rules.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `skills.py`: finds the skills of the project.
@@ -255,7 +256,7 @@ Our Postgres version is 16
 
 - **A command that you allow can do everything that you can do.** `--allow "python"` allows any
   program. The agent can change your tests, so `--allow "pytest"` lets it run its own code too.
-- **It can still damage files in the project** by changing them. Use git to get them back.
+- **It can still damage files in the project** by changing them. Use `/undo` or git to get them back.
 - **Secrets in files with other names**, or in the git history, are not found.
 - **Web search (`--web`) sends the search text to OpenRouter** without a question.
 - **The settings of git are trusted.** Be careful with a project folder, including its `.git`, that
@@ -655,3 +656,27 @@ switched to Claude Haiku in the same chat, and Haiku saw that no search had foun
   with Claude Haiku, all codes were right: 6 unfinished, 12 finished.
 - **What it does not solve:** with `-p`, the model judges its own work, so code 0 is not a proof. `--goal` with
   `--verify` is stronger. `--json` also shows how many actions were `refused`.
+
+### Later addition: what happens when something goes wrong
+
+We broke the agent on purpose in about 30 ways. Most cases held. These seven did not, so we changed them:
+
+| Problem | Now |
+|---|---|
+| The agent spoils a file, and the old text is gone | It keeps a copy before each `write` and `edit`. `/undo` takes back one task at a time, also after a restart |
+| The disk is full: the file was emptied before the new text was there | The new text goes into a second file, and then the two are swapped |
+| Two windows on one chat: the messages of one window were lost | One window holds the chat. The other one gets a message |
+| A chat had no spending limit | It asks you after each $0.50. With `-p`, it stops there. Change this with `--max-cost` |
+| The agent repeated the same failing action, up to 50 times | It stops after 3 equal failures, or after 6 equal rounds with equal results |
+| A damaged reply, or a mistake in this program, closed the chat | It shows one line and stays open. The details are in `~/.my-harness/errors.log` |
+| `help` without the slash went to the model and cost money | Simple command words work without the slash. After a typing error, it suggests a command |
+
+- **`/undo` does not cover commands.** Nobody can know in advance which files a command will change.
+- **`/undo` never destroys newer work.** If a file changed again after the agent's change, it stays as it is.
+- **No copy of files that can hold secrets**, so `/undo` cannot bring them back. The agent keeps the copies of
+  the last 20 tasks in `~/.my-harness/undo/`. Only your user account can read them.
+- **If the copy cannot be saved, the agent does not change the file.**
+- **`new` can be an answer.** If the agent just asked a question, only `exit` and `quit` work without the slash.
+- **The lock needs macOS or Linux.** On Windows, two windows can still open the same chat.
+- **What no program can solve:** a model can give a wrong answer that looks right. A check that does not
+  depend on the model helps: `--goal` with `--verify`.

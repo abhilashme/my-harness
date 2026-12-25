@@ -1,8 +1,14 @@
 """The terminal: interactive chat by default, or one task with -p."""
 
 import argparse
+import difflib
 import json
+import os
+import re
 import sys
+import traceback
+from datetime import datetime
+from pathlib import Path
 
 try:
     import termios
@@ -40,12 +46,13 @@ from .provider import (
     effort_levels,
     spent,
 )
-from .question import Question
+from .question import Question, asks
 from .safety import MODES, Gate, Offer, clean, private, read_rule, visible
-from .sessions import Session, describe, saved_sessions
+from .sessions import Session, describe, project_folder, saved_sessions
 from .skills import find_skills, list_skills
 from .subagent import Subagents
 from .tools import ToolError, Tools
+from .undo import Copies
 
 HELP = """Chats
   /new                  start a new chat. The old one is saved
@@ -59,6 +66,7 @@ Model and cost
   /cost                 show the cost since you started the program
   /context              show what fills the context window
 Work and safety
+  /undo                 take back the file changes of the last task. Commands stay done
   /goal <text>          work alone until a check and a reviewer say done. Add --verify "pytest -q"
   /permissions [mode]   who decides about risky actions: ask (you), judge (an AI) or all (nobody)
   /allow [command]      do not ask again for commands that start like this, until you exit
@@ -72,6 +80,9 @@ Leave
   Ctrl-C                stop the current turn"""
 
 LISTED = 20  # chats in one list
+COMMANDS = re.findall(r"^  (/[a-z-]+)", HELP, re.MULTILINE)
+# These work without the slash too. The others do more, so they need it.
+PLAIN_WORDS = "help new sessions chats resume cost model effort context permissions skills mcp exit quit"
 
 EXIT_CODES = """exit codes for -p and --goal: 0 the work is finished, 1 it is not, 2 wrong options,
 130 stopped with Ctrl-C"""
@@ -132,7 +143,7 @@ def main():
     if args.json and not headless:
         parser.error("--json works only with -p or --goal")
     servers = Servers(".", show_notice)
-    client = session = None
+    client = session = agent = None
     model = args.model
 
     refused = []  # actions that did not get a yes
@@ -183,7 +194,8 @@ def main():
             lambda tokens: show_usage(tokens, "   subagent"),
             lambda text: show_notice(f"subagent {text}"),
         )
-        tools = Tools(private=private)
+        copies = Copies(".", lambda file: private(file, gate.folder, gate.folder))
+        tools = Tools(private=private, copies=copies)
         question = Question(read_answer if somebody_there else None, show_text, heard)
         memory = Memory(".")
         old = find_session(args)
@@ -193,6 +205,7 @@ def main():
             set_effort(client, model, args.effort)
         session = old or new_session(model, memory)
         client.log_call = session.log_call
+        client.allowance = Allowance(client, args.max_cost or MAX_COST, somebody_there)
         agent = Agent(
             client,
             model,
@@ -228,13 +241,15 @@ def main():
                 return mode.work(goal, options.verify)
             finally:
                 gate.approve(None)
+                client.allowance.renew()  # the goal had its own limit
                 gate.ask, question.read, agent.alone = before
 
+        copies.begin(args.goal or args.p or "")
         if args.goal is not None:
             report = reach(args.goal, args)
             sys.exit(finish(report.done, report.text))
         if args.p is None:
-            chat(agent, memory, gate, reach, servers)
+            chat(agent, memory, gate, reach, servers, copies)
         else:
             memory.heard.append(args.p)
             agent.notes.append(REPORT)
@@ -254,8 +269,16 @@ def main():
         if headless:
             finish(False, error="The user stopped it.")
         sys.exit(130)
+    except Exception as error:  # a mistake in this program
+        text = unexpected(error)
+        if headless:
+            finish(False, error=text)
+        sys.exit(1 if args.json else text)
     finally:
         servers.stop()
+        for used in (session, agent and agent.session):
+            if used:
+                used.release()
 
 
 def may_start(name, config, gate, somebody_there):
@@ -322,12 +345,12 @@ def find_session(args):
     if not files:
         raise HarnessError("No saved chats in this folder. Start without -c or -r.")
     if args.c:
-        return Session.load(files[0])
+        return Session.open(files[0])
     if args.r:
         matches = [file for file in files if file.stem.startswith(args.r)]
         if len(matches) != 1:
             raise HarnessError(f"{len(matches)} chats match '{args.r}'. Use -r alone for a list.")
-        return Session.load(matches[0])
+        return Session.open(matches[0])
     if args.p is not None or args.goal is not None:
         raise HarnessError("With -p or --goal, use -c, or give -r the ID of a chat.")
     print_sessions(files[:LISTED])
@@ -337,7 +360,7 @@ def find_session(args):
         choice = ""
     if not choice.isdecimal() or not 1 <= int(choice) <= len(files[:LISTED]):
         raise HarnessError("That is not a number from the list. Nothing was opened.")
-    return Session.load(files[int(choice) - 1])
+    return Session.open(files[int(choice) - 1])
 
 
 def print_sessions(files, current=None):
@@ -415,7 +438,90 @@ def show_notice(text):
     print(f"   {text}", file=sys.stderr, flush=True)
 
 
-def chat(agent, memory, gate, reach, servers):
+class Allowance:
+    """Ask before a session costs more than one more step. Without somebody there, stop."""
+
+    def __init__(self, client, step, somebody_there):
+        self.client, self.step, self.somebody_there = client, step, somebody_there
+        self.limit, self.refused = step, False
+
+    def renew(self):
+        self.limit = spent(self.client) + self.step
+
+    def check(self):
+        now = spent(self.client)
+        if now < self.limit:
+            return
+        if not self.somebody_there:
+            raise HarnessError(f"Stopped at the spending limit of ${self.step:g}. To allow more, add --max-cost")
+        if not self.refused:
+            show_notice(f"[This session cost {dollars(now)} until now. The agent wants to continue]")
+            if choose([(f"Yes. Ask me again after ${self.step:g} more", True), ("No, stop here", False)]):
+                self.renew()
+                return
+            self.refused = True  # do not ask twice for the same message
+        raise HarnessError("Stopped, because you did not want to spend more.")
+
+
+def unexpected(error):
+    """Explain a mistake of this program in one line, and keep the details in a file."""
+    text = f"Something went wrong in the program: {type(error).__name__}: {visible(str(error))[:200]}"
+    try:
+        home = project_folder("", ".").parent
+        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with open(os.open(home / "errors.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as file:
+            file.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}\n{''.join(traceback.format_exception(error))}\n")
+        return f"{text}. The details are in {home / 'errors.log'}"
+    except OSError:
+        return text
+
+
+def read_command(line, asked=False):
+    """Correct small slips: a missing slash, capital letters, a space after the slash.
+
+    asked: the agent just asked something, so a plain word such as "new" is the answer to it.
+    """
+    line = re.sub(r"^/\s+", "/", line)
+    name, space, value = line.partition(" ")
+    if not name.startswith("/"):
+        plain = name.lower() in PLAIN_WORDS.split() and not value
+        number = name.lower() == "resume" and value.strip().isdecimal()
+        leaving = name.lower() in ("exit", "quit")
+        return f"/{line.lower()}" if (plain and (leaving or not asked)) or number else line
+    if "/" in name[1:]:  # a path, for example a file that you dragged into the window
+        return line
+    return name.lower() + space + value
+
+
+def is_command(line):
+    return line.startswith("/") and "/" not in line.partition(" ")[0][1:]
+
+
+def take_back(agent, copies):
+    path, record = copies.last()
+    if not record:
+        print("There is nothing to take back. I can only take back files that the agent wrote or edited.")
+        return
+    plan = copies.plan(record)
+    print(f"The last task that changed files: {visible(record['title']) or '(no title)'}")
+    for name, step in plan.items():
+        short = os.path.relpath(name, copies.folder) if Path(name).is_relative_to(copies.folder) else name
+        print(f"  {visible(short)}: {step}")
+    if not {"restore", "delete"} & set(plan.values()):
+        print("So there is nothing that I can take back here.")
+        copies.take_back(path, record, {})
+        return
+    if read_line("Do this? Type yes or no: ").lower() not in ("y", "yes"):
+        print("Nothing changed.")
+        return
+    done, problems = copies.take_back(path, record, plan)
+    print("\n".join([f"Taken back: {len(done)} file{'' if len(done) == 1 else 's'}.", *map(visible, problems)]))
+    if done:
+        names = ", ".join(done)
+        agent.notes.append(f"[The user took back your changes to these files: {names}. Read them again before you use them.]")
+
+
+def chat(agent, memory, gate, reach, servers, copies):
     chats = Chats(agent, memory)
     print(f"Model: {agent.model}. Type /help for commands.")
     print(f"Folder: {visible(str(gate.folder))}. The agent works and searches here.")
@@ -423,20 +529,31 @@ def chat(agent, memory, gate, reach, servers):
     while True:
         try:
             line = input("\n> ").strip()
+            line = read_command(line, asks(last_answer(agent)))
         except EOFError:
             print()
             break
         except KeyboardInterrupt:
             print("\nType /exit to quit.")
             continue
+        except UnicodeDecodeError:
+            print("I could not read that line. Type it again.")
+            continue
         if not line:
             continue
-        if line.lower() in ("/exit", "/quit", "exit", "quit"):
+        if line in ("/exit", "/quit"):
             break
+        if not gate.folder.is_dir():
+            print(f"The folder {visible(str(gate.folder))} does not exist any more. Type /exit.")
+            continue
         before = len(calls(agent.client))
+        agent.client.allowance.refused = False
         try:
             if line == "/goal" or line.startswith("/goal "):
+                copies.begin(line[5:])
                 start_goal(line[5:], reach)
+            elif line == "/undo":
+                take_back(agent, copies)
             elif chats.run(line):
                 pass
             elif line == "/skills":
@@ -447,10 +564,11 @@ def chat(agent, memory, gate, reach, servers):
                 name = line.split()[0]
                 print(f"{name} works only when you start the program. In a chat, use / and not --.")
                 print("Type /help for the list.")
-            elif line.startswith("/"):
+            elif is_command(line):
                 command(agent, line, memory, gate)
             else:
                 memory.heard.append(line)
+                copies.begin(line)
                 print(clean(run_typed(agent, line)))
         except KeyboardInterrupt:
             print("\nStopped. Files that already changed stay changed.")
@@ -459,11 +577,21 @@ def chat(agent, memory, gate, reach, servers):
             go_back(agent)
         except HarnessError as error:
             print(error)
+        except Exception as error:  # keep the chat open
+            print(unexpected(error))
         if paid := calls(agent.client)[before:]:
             now = f"Since the start: {dollars(spent(agent.client))}"
             show_notice(f"[cost: {describe_cost(paid)}. {now}]")
     if agent.messages:
         print("Chat saved. To continue it, run: my-harness -c")
+
+
+def last_answer(agent):
+    """The text that the user saw last, or nothing."""
+    last = agent.messages[-1] if agent.messages else {"role": "user"}
+    if last["role"] != "assistant":
+        return ""
+    return "\n".join(block["text"] for block in last["content"] if block["type"] == "text")
 
 
 def run_typed(agent, text, chat=True):
@@ -529,6 +657,7 @@ class Chats:
         return True
 
     def _open(self, session):
+        self.agent.session.release()
         self.agent.open(session)
         self.agent.client.log_call = session.log_call
         self.memory.heard.clear()  # a quote for the memory must come from this chat
@@ -563,7 +692,7 @@ class Chats:
         elif file == self.agent.session.path:
             print("You are in this chat already.")
         else:
-            old = Session.load(file)  # a damaged file raises an error here, before anything changes
+            old = Session.open(file)  # a damaged file raises an error here, before anything changes
             news = news_for(old, self.memory)
             self._open(old)
             self.agent.resume(news)
@@ -739,4 +868,6 @@ def command(agent, line, memory, gate):
     elif name == "/help":
         print(HELP)
     else:
-        print(f"Unknown command {name}. Type /help for the list.")
+        near = difflib.get_close_matches(name, COMMANDS, 1, 0.6)
+        hint = f"Did you mean {near[0]}?" if near else "Type /help for the list."
+        print(f"Unknown command {visible(name)}. {hint}")

@@ -1,5 +1,6 @@
 import json
 import sys
+from itertools import chain
 
 import pytest
 from test_context import recording_agent
@@ -12,7 +13,7 @@ from my_harness.sessions import saved_sessions
 
 def program(monkeypatch, replies, arguments=(), typed=()):
     """Run the real program with a fake model. Return its requests and its exit code."""
-    lines = iter([*typed, "/exit"])
+    lines = chain(typed, ["/exit"])  # one by one, because typed can do something in between
     agent, requests = recording_agent(*replies)
     monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
     monkeypatch.setattr(cli, "forget_typed_keys", lambda: None)
@@ -84,7 +85,6 @@ def test_new_reads_the_instructions_again(monkeypatch, project, capsys):  # noqa
         yield from seen
 
     requests, _ = program(monkeypatch, says("a", "b"), typed=typed())
-    # typed() runs when the program asks for each line
     assert "Speak French" in requests[1]["system"]
 
 

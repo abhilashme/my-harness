@@ -9,7 +9,7 @@ I built it to learn how such agents work. It follows the 15 steps of
 ![A chat is for work together with you. A headless run is for scripts, and ends with an exit code.](docs/img/step-15-modes.png)
 
 > **Warning:** the agent can create and change files in your project without asking. Use git, or keep a
-> copy. A command that you allow has the same power as you.
+> copy. `/undo` takes back file changes, but not commands. A command that you allow has the same power as you.
 
 ## Install
 
@@ -44,7 +44,8 @@ my-harness
 | `/sessions` | list the saved chats of this folder, the newest first |
 | `/resume 2` | continue chat 2 of the list |
 | `/model`, `/effort` | change the model, or how long it thinks |
-| `/cost` | show what you paid |
+| `/undo` | take back the file changes of the last task |
+| `/cost` | show what you paid. The agent asks you after each $0.50 |
 | `/permissions` | choose who decides about risky actions: you, an AI judge, or nobody |
 | `/goal` | let it work alone until a check and a reviewer say done |
 | `/help` | show all commands |
@@ -60,7 +61,7 @@ my-harness -p "Fix the bug in calc.py" --allow "pytest"
 
 Nobody can answer questions here, so the agent refuses risky actions that the judge does not allow.
 `--allow "pytest"` allows commands that start with `pytest`. `--json` prints one line for programs,
-`--max-turns 20` sets a limit, and `--goal` with `--verify "pytest -q"` proves the result with your check.
+`--max-turns 20` and `--max-cost 2` set limits (without them: 50 turns and $0.50), and `--goal` with `--verify "pytest -q"` proves the result with your check.
 
 | Exit code | Meaning |
 | --- | --- |
