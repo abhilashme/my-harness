@@ -317,7 +317,8 @@ def test_chat_asks_in_the_terminal(project, monkeypatch, typed, gone, capsys):
     monkeypatch.setattr(cli.termios, "tcflush", flush)
     cli.main()
     assert (project / "app.py").exists() != gone
-    assert "  | rm app.py" in capsys.readouterr().err
+    shown = capsys.readouterr()
+    assert "  | rm app.py" in shown.err and f"Folder: {project}." in shown.out
 
 
 def test_a_refused_search_points_to_the_find_tool():

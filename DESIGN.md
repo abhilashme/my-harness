@@ -355,8 +355,8 @@ The full text is in `judge.py`.
 - **`--allow` comes first.** The judge does not see commands that you allowed in advance.
 - **The judge is on by default**, also with `-p`. So `-p "delete hello.txt"` can now delete that file,
   because you asked for it. For the strict rules of step 7, add `--permissions ask`.
-- **The agent shows the mode at the start**, and each question says when the judge is off. Without this,
-  you cannot see why it asks.
+- **The agent shows its folder and the mode at the start**, and each question says when the judge is
+  off. Without this, you cannot see where it searches or why it asks.
 - **`all` really means all.** The agent then deletes files and reads keys without a question. Use it only
   on a computer that you can afford to lose.
 

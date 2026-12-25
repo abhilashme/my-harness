@@ -187,6 +187,7 @@ def show_notice(text):
 
 def chat(agent, memory, gate):
     print(f"Model: {agent.model}. Type /help for commands.")
+    print(f"Folder: {visible(str(gate.folder))}. The agent works and searches here.")
     print(f"Permissions: {gate.mode} ({MODES[gate.mode]}). To change this, type /permissions.")
     while True:
         try:
