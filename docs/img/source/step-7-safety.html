@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.top{display:flex;align-items:center;justify-content:center;gap:26px;margin-top:34px}
+.top .dark{padding:16px 30px;font-weight:700}
+.gate{background:#d9793b;color:#fff;border-radius:16px;padding:16px 30px;font-weight:700}
+.g{display:grid;grid-template-columns:1fr 1.15fr;gap:36px;margin-top:30px}
+.col{border-radius:16px;padding:26px 28px}
+.safe{background:#d7f0e6}.ask{background:#ffe7ae}
+.col h2{margin:0 0 16px;font-size:30px}
+.i{background:#fff;border-radius:10px;padding:12px 18px;margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:14px}
+.i .cmd{color:#a4531d;font-size:21px;white-space:nowrap}
+.q{margin-top:34px;display:grid;grid-template-columns:1fr 1fr;gap:36px}
+.q b{display:block;margin-bottom:14px}
+.win{padding:22px 26px;height:232px;font-size:22px;line-height:1.5}
+.win .y{color:#ffd27a}
+.trick{margin-top:34px;display:grid;grid-template-columns:auto 1fr 60px 1fr;gap:18px;align-items:center}
+.trick code{background:#eef3f1;border-radius:8px;padding:10px 16px;font-size:21px}
+</style>
+<h1>When your agent must ask you first</h1>
+<div class="sub">Every action goes through a gate. Only actions on the safe list pass without a question.</div>
+<div class="top"><div class="dark">The model wants to act</div><svg width="110" height="44" viewBox="0 0 110 44" class="orange"><path d="M6 22H100M84 7 102 22 84 37"/></svg><div class="gate">The gate checks the exact action</div></div>
+<div class="g">
+ <div class="col safe"><h2>Safe: it just runs</h2><div class="i">Read a file in the project</div><div class="i">Create or change a project file</div><div class="i">Commands that only read<span class="cmd">ls</span></div><div class="i">Search the project</div></div>
+ <div class="col ask"><h2>Everything else: it asks you</h2><div class="i">Commands that can change things<span class="cmd">rm hello.txt</span></div><div class="i">Any file outside the project<span class="cmd">~/Documents</span></div><div class="i">Files with passwords or keys<span class="cmd">.env</span></div><div class="i">Commands that it cannot check fully<span class="cmd">$(...)</span></div></div>
+</div>
+<div class="q">
+ <div><b>In a chat, you answer</b><div class="dark win cmd">Run this command:<br>&nbsp;&nbsp;| rm hello.txt<br><br><span class="y">Allow this? (yes/no) no</span></div></div>
+ <div><b>With -p, nobody can answer, so it refuses</b><div class="dark win cmd">Refused.<br>To allow it next time, add:<br><br><span class="y">--allow 'rm hello.txt'</span></div></div>
+</div>
+<div class="card trick"><strong>Hidden tricks<br>become visible</strong><code>ls</code><svg width="60" height="44" viewBox="0 0 60 44" class="orange"><path d="M5 22H52M36 7 54 22 36 37"/></svg><code>ls[200 spaces]; rm hello.txt</code></div>

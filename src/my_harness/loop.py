@@ -23,6 +23,7 @@ class Agent:
         session=None,
         limit=None,
         tell=lambda text: None,
+        gate=lambda call: None,
     ):
         self.client = client
         self.model = model
@@ -39,6 +40,7 @@ class Agent:
         self.compactions = 0
         self.summarized = False  # did this turn already get a summary?
         self.wait_until = 0  # after a failed summary, wait for this many messages
+        self.gate = gate  # raises ToolError if a call may not run
         self.tell = tell  # shows a short notice to the user
         self.session = session  # saves the messages, if there is one
         self.notes = []  # news to add to the next message
@@ -229,6 +231,7 @@ class Agent:
                 raise ToolError(f"There is no tool '{call['name']}'. Available tools: {known}.")
             manual, run = self.tools[call["name"]]
             check_inputs(manual["input_schema"], call["input"])
+            self.gate(call)
             return result(call, run(**call["input"]))
         except ToolError as error:
             return result(call, str(error), failed=True)

@@ -4,11 +4,10 @@ A small coding agent in Python. It follows the 15 steps in
 [Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness).
 
 Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
-(sessions), step 5 (compaction) and step 6 (memory), of 15.
+(sessions), step 5 (compaction), step 6 (memory) and step 7 (safety), of 15.
 
-> **Warning:** the agent can change files and run commands without asking you. The permission step
-> comes later. Until then, run it only in a folder that you can afford to lose. Commands are not
-> limited to that folder.
+> **Warning:** the agent asks before risky actions, but it can create and change files in your project
+> without asking. Use git, or keep a copy. A command that you allow has the same power as you.
 
 ## Run it
 
@@ -36,6 +35,8 @@ uv run my-harness -p "say hi in three words"
   `/compact-at normal` goes back to the normal limit. At the start, use `--compact-at TOKENS`. The
   agent does not save this number, so it lasts until you close the agent.
 - To save something for later sessions, tell the agent to remember it. `/dream` tidies these notes.
+- In chat, the agent asks before risky actions. With `-p`, nobody can answer, so it refuses them.
+  `--allow "pytest"` allows commands that start with `pytest`. You can use it more than once.
 - `/context` shows what fills the context window: everything that the model sees on one call.
 - Put project instructions in `AGENTS.md`, in the folder where you start the agent.
 - Ctrl-C stops the current turn. `/exit` quits.
@@ -49,6 +50,7 @@ uv run my-harness -p "say hi in three words"
 - `sessions.py`: saves each chat and opens it again.
 - `compaction.py`: replaces a long chat with a summary.
 - `memory.py`: the notes that last between sessions, and `/dream`.
+- `safety.py`: decides which actions need a yes, and makes hidden characters visible.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
 - `docs/img/`: the picture for each step. Their sources are in `docs/img/source/`. After a change,
@@ -212,7 +214,8 @@ Our Postgres version is 16
   every file that your user account can read, until the permission step.
 - **A decision is not a task.** We first told Nemotron only "We decided: Postgres, not SQLite". It
   installed software, started a database server and changed a system file. The instructions now
-  forbid this, but they are no guarantee: in one of eight later runs, it still changed a file. The permission step must solve it.
+  forbid this, but they are no guarantee: in one of eight later runs, it still changed a file.
+  Step 7 limits the damage.
 - **What to save is the model's choice.** The rules are text, so a model can still break them. Each
   save shows on the screen as `-> remember`.
 
@@ -228,3 +231,53 @@ Our Postgres version is 16
   made.
 - **It copies the old notes to `backups/` first.** Nothing deletes these copies. To go back, copy the
   files from there to the memory folder.
+
+### Step 7: safety
+
+![The gate checks every action. Reading and changing project files and commands that only read just run. Everything else needs a yes. In a chat you answer. With -p the agent refuses and says how to allow it.](docs/img/step-7-safety.png)
+
+#### What runs without a question
+
+- **Reading, creating and changing files in the project**, except for the files in the next list.
+- **Commands from a short list that only read**, such as `ls`, `cat`, `head`, `grep`, `sort`, `find`,
+  `git status`, `git log` and `git diff`. Only options that keep them that way are on the list. For
+  example, `sort` is safe, but `sort -o file` writes a file.
+- **Parts joined with `|`, `;`, `&&` or `||`**, if every part is safe.
+- **The memory tools.** They have their own checks (step 6).
+
+#### What needs a yes
+
+- **Every other command.** Tests and scripts too, because they can do anything.
+- **Any file outside the project**, also through a link or `..`.
+- **Files that can hold passwords or keys**, such as `.env`, `*.pem`, `id_rsa` or `credentials.json`.
+  The list is at the top of `safety.py`. A search does not look inside them.
+- **Changes to `.git` and to the main `AGENTS.md`.** The first can make git run commands. The second
+  gives orders to the agent in later sessions.
+- **Emptying a file**, because that deletes its content.
+- **Commands that hide a part from the check:** `$`, backquotes, `\`, brackets, `>` to a file, `&`, and
+  patterns such as `*`.
+- **Everything, if you start the agent in your home folder**, because all of your files are there.
+
+#### Decisions
+
+- **A list of safe commands, not of dangerous ones.** A list of dangerous commands always misses some.
+- **The question shows the exact action:** the full command, or the full text and the real path.
+- **Hidden tricks become words:** control characters, invisible characters, 9 or more spaces in a row
+  and many empty lines. Letters from other alphabets get a warning, because they can look the same.
+- **Keys that you pressed before the question do not count.** Only `yes`, `y`, `no` and `n` do.
+- **With `-p`, or when the input is not a terminal, nobody can answer.** The agent refuses and shows
+  the `--allow` text. Only commands can be allowed in advance, not files outside the project.
+- **`--allow "pytest"` compares whole words.** It covers `pytest -q`, but not `pytest-x`, and not the
+  second part of `pytest; rm x`. It does not check the files that the command gets.
+- **We tested the gate with 168,061 random commands.** It called 25,861 of them safe. We ran these, and
+  none changed a file or showed a secret.
+
+#### What it does not protect
+
+- **A command that you allow can do everything that you can do.** `--allow "python"` allows any
+  program. The agent can change your tests, so `--allow "pytest"` lets it run its own code too.
+- **It can still damage files in the project** by changing them. Use git to get them back.
+- **Secrets in files with other names**, or in the git history, are not found.
+- **Web search (`--web`) sends the search text to OpenRouter** without a question.
+- **The settings of git are trusted.** Be careful with a project folder, including its `.git`, that
+  somebody sent you.

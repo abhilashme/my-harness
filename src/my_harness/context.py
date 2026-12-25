@@ -21,6 +21,8 @@ remember at once, say so and stop. Do not look at files, change files or run com
 - Stay in the project folder, unless the user names another place. Files of other projects say \
 nothing about this one. If you do not know something, say so.
 - Do not install software or change anything outside the project folder unless the user asks for it.
+- Some actions need a yes from the user. If one is refused, do not do the same thing in another way. \
+Tell the user.
 - Keep answers short."""
 
 MEMORY = """Your memory of this project: notes from earlier sessions, one line per note. They hold \

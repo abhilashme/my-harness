@@ -4,6 +4,11 @@ import argparse
 import json
 import sys
 
+try:
+    import termios
+except ImportError:  # Windows
+    termios = None
+
 from .compaction import MIN_LIMIT
 from .context import (
     memory_news,
@@ -15,6 +20,7 @@ from .context import (
 from .loop import Agent
 from .memory import Memory, dream
 from .provider import DEFAULT_MODEL, WEB_SEARCH, HarnessError, connect
+from .safety import Gate, clean, private, visible
 from .sessions import Session, describe, saved_sessions
 from .tools import Tools
 
@@ -39,6 +45,13 @@ def main():
     )
     parser.add_argument("--web", action="store_true", help="allow web search (costs money)")
     parser.add_argument(
+        "--allow",
+        metavar="COMMAND",
+        action="append",
+        default=[],
+        help='run commands that start like this without asking, for example --allow "pytest"',
+    )
+    parser.add_argument(
         "--compact-at",
         metavar="TOKENS",
         type=int,
@@ -50,6 +63,8 @@ def main():
     if args.p is not None and not args.p.strip():
         parser.error("-p needs a task, for example: -p \"say hi\"")
     try:
+        somebody_there = args.p is None and sys.stdin.isatty()
+        gate = Gate(".", args.allow, ask_user if somebody_there else None, show_notice)
         client = connect()
         agents_md = read_project_instructions(".")
         memory = Memory(".")
@@ -63,13 +78,14 @@ def main():
             client,
             model,
             session.about["instructions"],
-            Tools().menu | memory.menu,
+            Tools(private=private).menu | memory.menu,
             [WEB_SEARCH] if args.web else [],
             show_call,
             show_usage,
             session,
             args.compact_at,
             show_notice,
+            gate,
         )
         if old:
             about = old.about
@@ -82,7 +98,7 @@ def main():
             chat(agent, memory)
         else:
             memory.heard.append(args.p)
-            print(agent.run_turn(args.p))
+            print(clean(agent.run_turn(args.p)))
     except HarnessError as error:
         sys.exit(str(error))  # prints to stderr, exit code 1
     except KeyboardInterrupt:
@@ -118,8 +134,30 @@ def find_session(args):
 
 def show_call(call):
     """Show each action on stderr, so stdout holds only the answer."""
-    details = json.dumps(call["input"], ensure_ascii=False)
-    print(f"-> {call['name']} {details[:150]}", file=sys.stderr, flush=True)
+    details = visible(json.dumps(call["input"], ensure_ascii=False))
+    if len(details) > 150:
+        details = f"{details[:150]} [and {len(details) - 150:,} more characters]"
+    print(f"-> {visible(call['name'])} {details}", file=sys.stderr, flush=True)
+
+
+def ask_user(action, reasons):
+    """Show the exact action and wait for yes or no."""
+    print(f"\nThe agent asks for permission. {action}\n", file=sys.stderr)
+    for reason in reasons:
+        print(f"Why I ask: {visible(reason)}", file=sys.stderr)
+    sys.stderr.flush()
+    if termios:
+        # Forget keys that you pressed before the question was on the screen.
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    while True:
+        try:
+            answer = input("Allow this? (yes/no) ").strip().lower()
+        except EOFError:
+            return False
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
 
 
 def show_usage(tokens):
@@ -155,7 +193,7 @@ def chat(agent, memory):
                 command(agent, line, memory)
             else:
                 memory.heard.append(line)
-                print(agent.run_turn(line))
+                print(clean(agent.run_turn(line)))
         except KeyboardInterrupt:
             print("\nStopped. Files that already changed stay changed.")
         except HarnessError as error:
@@ -179,7 +217,7 @@ def tidy(agent, memory):
     """Run /dream in a chat of its own, then tell this chat what the memory holds now."""
     before = memory.index()
     try:
-        print(dream(memory, agent.client, agent.model, show_call, show_usage))
+        print(clean(dream(memory, agent.client, agent.model, show_call, show_usage)))
     finally:
         after = memory.index()
         if after != before:

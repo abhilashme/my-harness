@@ -72,7 +72,9 @@ EDIT = manual(
 )
 BASH = manual(
     "bash",
-    "Run a bash command and return its output. Every command starts in the project folder, and "
+    "Run a bash command and return its output. Simple commands that only read run at once. All "
+    "others need a yes from the user, also those with $, > or a pattern such as *. Every command "
+    "starts in the project folder, and "
     "nobody can type input. Use it to run programs and tests. Use read, edit and find for files.",
     {"command": ("string", "The command to run")},
     {"timeout": ("integer", f"Seconds before it is stopped. Default: 120. Maximum: {MAX_TIMEOUT}")},
@@ -117,7 +119,8 @@ def shorten(text):
 
 
 class Tools:
-    def __init__(self, folder="."):
+    def __init__(self, folder=".", private=lambda file, folder: False):
+        self.private = private  # tells find which files it may not look into
         self.folder = Path(folder).resolve()
         self.seen = {}  # path -> the content the model last saw
         self.menu = {
@@ -211,7 +214,7 @@ class Tools:
             pattern = re.compile(text) if text else None
         except re.error as error:
             raise ToolError(f"The pattern is not valid: {error}. Put \\ before ( [ . * + ?")
-        found = []
+        found, skipped = [], 0
         for file in self._walk(folder):
             name = os.path.relpath(file, self.folder)
             inside = file.relative_to(folder).as_posix()
@@ -220,6 +223,8 @@ class Tools:
                 continue
             if pattern is None:
                 found.append(name)
+            elif self.private(file, folder):
+                skipped += 1
             else:
                 try:
                     lines = file.read_text().splitlines()
@@ -233,6 +238,8 @@ class Tools:
             if len(found) > MAX_MATCHES:
                 found = found[:MAX_MATCHES] + ["[More matches exist. Use a narrower search.]"]
                 break
+        if skipped:
+            found.append(f"[Did not look inside {skipped} files that can hold secrets.]")
         return shorten("\n".join(found)) or "No matches. Try a shorter pattern or another folder."
 
     def _path(self, path):
