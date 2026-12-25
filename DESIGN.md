@@ -36,11 +36,12 @@ uv run my-harness -p "say hi in three words"
   `/compact-at normal` goes back to the normal limit. At the start, use `--compact-at TOKENS`. The
   agent does not save this number, so it lasts until you close the agent.
 - To save something for later sessions, tell the agent to remember it. `/dream` tidies these notes.
-- In chat, the agent asks before risky actions. With `-p`, nobody can answer, so it refuses them.
+- An AI judge decides about risky actions. If it is not sure, the agent asks you. With `-p`, nobody
+  can answer, so the agent then refuses.
   `--allow "pytest"` allows commands that start with `pytest`. You can use it more than once.
 - `/permissions` shows or changes who decides about risky actions: `ask` (you), `judge` (an AI) or
-  `all` (nobody). At the start, use `--permissions judge`. The agent does not save this, so each start
-  begins with `ask`. `--judge-model NAME` picks another judge.
+  `all` (nobody). At the start, use `--permissions ask`. The agent does not save this, so each start
+  begins with `judge`. `--judge-model NAME` picks another judge.
 - `/context` shows what fills the context window: everything that the model sees on one call.
 - Put project instructions in `AGENTS.md`, in the folder where you start the agent.
 - Ctrl-C stops the current turn. `/exit` quits.
@@ -292,7 +293,8 @@ Our Postgres version is 16
 
 ![The gate sends a risky action to one of three places: you, the AI judge or nobody. The judge sees only what you typed and the exact action. It answers allow, deny or unsure. Unsure goes to you. Secrets and files that run later always go to you.](docs/img/step-8-judge.png)
 
-With `/permissions judge`, a second AI model answers most of the questions from step 7.
+A second AI model answers most of the questions from step 7. This is the default. `/permissions ask`
+turns it off, and then you answer every question.
 
 #### What the judge sees
 
@@ -351,6 +353,8 @@ The full text is in `judge.py`.
 - **Jev took 0.2 seconds and $0.00002 for each decision**, so 1,000 decisions cost about 2 cents.
 - **The model has a fixed version.** A new version can decide in another way, so test it first.
 - **`--allow` comes first.** The judge does not see commands that you allowed in advance.
+- **The judge is on by default**, also with `-p`. So `-p "delete hello.txt"` can now delete that file,
+  because you asked for it. For the strict rules of step 7, add `--permissions ask`.
 - **The agent shows the mode at the start**, and each question says when the judge is off. Without this,
   you cannot see why it asks.
 - **`all` really means all.** The agent then deletes files and reads keys without a question. Use it only

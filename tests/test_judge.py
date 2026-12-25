@@ -212,7 +212,7 @@ def test_the_judge_sees_only_typed_words_and_the_action(project, monkeypatch, ca
         reply(text("ALLOW: the user asked for it.")),
         reply(text("done")),
     ]
-    arguments = ["--permissions", "judge", "--judge-model", "strict", "-p", "make new.txt"]
+    arguments = ["--judge-model", "strict", "-p", "make new.txt"]
     requests = run_cli(monkeypatch, answers, *arguments)
     asked = requests[2]
     assert asked["model"] == "strict" and asked["system"] == RULES and "tools" not in asked

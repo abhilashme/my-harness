@@ -56,8 +56,8 @@ def main():
     parser.add_argument(
         "--permissions",
         choices=MODES,
-        default="ask",
-        help="who decides about risky actions: ask (you), judge (an AI) or all (nobody)",
+        default="judge",
+        help="who decides about risky actions: ask (you), judge (an AI, the default) or all (nobody)",
     )
     parser.add_argument("--judge-model", metavar="MODEL", help=f"default: {JUDGE_MODEL}")
     parser.add_argument(

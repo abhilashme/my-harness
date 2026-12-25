@@ -265,7 +265,7 @@ def test_headless_creates_but_does_not_delete(project, monkeypatch, capsys):
     create = call("1", "write", path="hello.txt", content="hi")
     delete = call("2", "bash", command="rm hello.txt")
     answers = [reply(create), reply(delete), reply(text("Not deleted."))]
-    requests = run_cli(monkeypatch, answers, "-p", "create it, then delete it")
+    requests = run_cli(monkeypatch, answers, "--permissions", "ask", "-p", "create it, then delete it")
     assert (project / "hello.txt").read_text() == "hi"
     refusal = requests[2]["messages"][-1]["content"][0]
     assert refusal["is_error"] and "--allow 'rm hello.txt'" in refusal["content"]
@@ -281,7 +281,7 @@ def test_chat_asks_in_the_terminal(project, monkeypatch, typed, gone, capsys):
     monkeypatch.setattr(sys, "stdin", os.fdopen(terminal))
     agent, _ = recording_agent(reply(call("1", "bash", command="rm app.py")), reply(text("ok")))
     monkeypatch.setattr(cli, "connect", lambda: agent.client)
-    monkeypatch.setattr(sys, "argv", ["my-harness"])
+    monkeypatch.setattr(sys, "argv", ["my-harness", "--permissions", "ask"])
     os.write(keyboard, b"delete app.py\n")
     real_flush = cli.termios.tcflush
 
