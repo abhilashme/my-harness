@@ -33,6 +33,7 @@ class Agent:
         self.client = client
         self.role = role  # who pays, for the log of the costs
         self.model = model
+        self.worked_model = None  # the last model that answered
         self.told_model = model  # the model named in the conversation so far
         self.instructions = instructions  # fixed for the session
         self.tools = tools or {}  # name -> (manual for the model, function to run)
@@ -246,6 +247,7 @@ class Agent:
         raise Unfinished(f"Stopped after {MAX_TRIPS} trips without a final answer.")
 
     def _count(self, usage):
+        self.worked_model = self.model
         tokens = count_tokens(usage)
         if self.model != self.measured_model:  # each model counts tokens its own way
             size = len(self.instructions) + len(json.dumps(self.manuals + self.messages))

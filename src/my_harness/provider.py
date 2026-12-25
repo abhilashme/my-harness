@@ -40,6 +40,10 @@ class Unfinished(HarnessError):
     """The model stopped without an answer, but it can continue."""
 
 
+class NoModel(HarnessError):
+    """This model does not exist or cannot answer now."""
+
+
 class NotSupported(HarnessError):
     """The provider does not offer Anthropic's compaction for this model."""
 
@@ -152,14 +156,11 @@ def ask_model(
         raise HarnessError("Cannot reach OpenRouter. Check your internet connection.")
     except anthropic.APIStatusError as error:
         if "not a valid model" in str(error):
-            raise HarnessError(
-                f"The model '{model}' does not exist. See https://openrouter.ai/models "
-                "and pick one with --model, or with /model in chat."
-            )
+            raise NoModel(f"The model '{model}' does not exist.")
         if compact and error.status_code == 400:
             raise NotSupported(str(error))
         if error.status_code == 404:
-            raise HarnessError(f"{model} is not available right now. Pick another model.")
+            raise NoModel(f"{model} is not available right now.")
         raise HarnessError(f"OpenRouter returned an error: {error}")
 
 

@@ -623,3 +623,22 @@ wrote a haiku. There were two causes:
 A rule in the instructions was not enough: Nemotron still went wrong in some runs, and a longer rule made it
 worse. So the program now looks for such a wish itself. It shows the exact command on the screen and also
 adds it to the message. This worked in 11 of 11 live runs. The judge still sees only the words of the user.
+
+#### Later addition: a wrong model name cannot break the chat
+
+A user typed `/model nemo`. The program accepted it without a check, so each message after it failed. Now
+**a name that does not work never replaces one that works**:
+
+- **A part of a name is enough.** `/model haiku` takes the newest Haiku. If several models match, as with
+  `nemo`, you choose from a list with prices. The program never guesses, because a guess can cost money.
+- **After a typing mistake**, such as `heiku`, it offers similar names.
+- **`/model` alone shows the models of our price list**, the cheapest first.
+- **Models that cannot use tools are refused.** An agent cannot work with them.
+- **If a model fails later**, because it does not exist or is not available, the chat goes back to the last
+  model that answered. You send the message again. The program does not switch when a model is only busy.
+- **`--model` follows the same rules**, before any work starts. It never asks, and shows the full names.
+- **`--model` typed in a chat** gets an explanation and does not go to the model.
+- **We ask OpenRouter for its list without the header of Anthropic's library.** With the header, the list has
+  no prices.
+- `openrouter/auto` lets OpenRouter choose a model for each task. We do not use it as the default: the price is
+  not known before. Three times "say hi" cost between $0.00002 and $0.0003.

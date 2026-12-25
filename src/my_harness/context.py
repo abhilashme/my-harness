@@ -105,8 +105,8 @@ def model_tip(text, chat=True):
     wish = model_wish(text)
     if wish is None:
         return None
-    way = f"{'/model' if chat else '--model'} {wish or 'NAME'}"
-    where = "" if wish else ". The names are on openrouter.ai/models"
+    way = f"{'/model' if chat else '--model'} {wish or 'haiku'}"
+    where = "" if wish else " (or another name). /model alone shows a list"
     return (
         f"[To change the model, {'type' if chat else 'start with'}: {way}{where}]",
         "[This line comes from the program. If the user wants you to run as another model: you cannot "

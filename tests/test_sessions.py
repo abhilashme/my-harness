@@ -132,10 +132,10 @@ def run_cli(monkeypatch, agent_replies, *arguments):
 def test_command_line(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit, match="No saved chats"):
         run_cli(monkeypatch, [], "-c", "-p", "x")
-    run_cli(monkeypatch, [reply(text("a"))], "--model", "special", "-p", "one")
+    run_cli(monkeypatch, [reply(text("a"))], "--model", "x/special", "-p", "one")
     (tmp_path / "AGENTS.md").write_text("Speak French")
     sent = run_cli(monkeypatch, [reply(text("b"))], "-c", "-p", "two")[0]
-    assert sent["model"] == "special" and "French" not in sent["system"]
+    assert sent["model"] == "x/special" and "French" not in sent["system"]
     assert "Speak French" in sent["messages"][-1]["content"]
     with pytest.raises(SystemExit, match="give -r the ID"):
         run_cli(monkeypatch, [], "-r", "-p", "x")

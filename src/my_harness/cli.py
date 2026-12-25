@@ -25,12 +25,14 @@ from .judge import judge
 from .loop import Agent
 from .mcp import Approvals, Servers, explain, server_rule
 from .memory import Memory, dream
+from .models import cheapest_first, find_model, label
 from .provider import (
     DEFAULT_MODEL,
     EFFORTS,
     JUDGE_MODEL,
     WEB_SEARCH,
     HarnessError,
+    NoModel,
     calls,
     connect,
     effort_levels,
@@ -43,7 +45,7 @@ from .skills import find_skills, list_skills
 from .subagent import Subagents
 from .tools import Tools
 
-HELP = """/model [name]         show or change the model
+HELP = """/model [name]         change the model, for example /model haiku. Without a name: show a list
 /effort [level]       how long the model thinks: low, medium, high, xhigh, max or normal
 /cost                 show what this session cost until now
 /compact              replace the chat with a summary now
@@ -68,7 +70,7 @@ def main():
         "--goal", metavar="GOAL", help="work alone until --verify and a reviewer say done, then exit"
     )
     add_options(parser)
-    parser.add_argument("--model", help=f"default: {DEFAULT_MODEL}")
+    parser.add_argument("--model", help=f"a name or a part of it, for example haiku. Default: {DEFAULT_MODEL}")
     parser.add_argument("--effort", choices=EFFORTS, help="how long the model thinks")
     parser.add_argument(
         "--json",
@@ -135,6 +137,8 @@ def main():
         gate = Gate(".", args.allow, ask_user if somebody_there else None, show_notice)
         gate.mode = args.permissions
         client = connect()
+        if args.model:
+            args.model = model = model_at_start(client, args.model)
 
         def heard(answer):
             """An answer counts as words of the user, for the judge and for the memory."""
@@ -375,6 +379,10 @@ def chat(agent, memory, gate, reach, lists):
                 start_goal(line[5:], reach)
             elif line in lists:
                 print(lists[line])
+            elif line.startswith("--"):
+                name = line.split()[0]
+                print(f"{name} works only when you start the program. In a chat, use / and not --.")
+                print("Type /help for the list.")
             elif line.startswith("/"):
                 command(agent, line, memory, gate)
             else:
@@ -382,6 +390,9 @@ def chat(agent, memory, gate, reach, lists):
                 print(clean(run_typed(agent, line)))
         except KeyboardInterrupt:
             print("\nStopped. Files that already changed stay changed.")
+        except NoModel as error:
+            print(error)
+            go_back(agent)
         except HarnessError as error:
             print(error)
         if paid := calls(agent.client)[before:]:
@@ -439,6 +450,69 @@ def show_cost(client):
         some = [call for call in paid if (call["by"], call["model"]) == (who, model)]
         print(f"{who:<9}{model}, {len(some)} call{'' if len(some) == 1 else 's'}: {describe_cost(some)}")
     print(f"This session: {describe_cost(paid)}")
+
+
+def model_at_start(client, text):
+    """Check --model before any work starts."""
+    found = find_model(client, text)
+    if found.model:
+        if found.why or found.model != text:
+            show_notice(f"[Model: {found.model}. {found.why}]".replace(". ]", "]"))
+        return found.model
+    names = "".join(f"\n  {label(name, client)}" for name in found.choices)
+    raise HarnessError(
+        f"Not started. {found.why}"
+        + (f" Use one of these full names with --model:{names}" if names else "")
+        + ("" if names else " For example: --model haiku")
+    )
+
+
+def change_model(agent, text):
+    """Change the model only to one that exists. Everything else keeps the old one."""
+    client, choices = agent.client, []
+    if text:
+        found = find_model(client, text)
+        if found.why:
+            print(found.why)
+        model, choices = found.model, found.choices
+    else:
+        print(f"Model now: {label(agent.model, client)}")
+        model, choices = None, cheapest_first()
+    if not model and choices:
+        print("The prices are dollars for one million tokens.")
+        for number, name in enumerate(choices, 1):
+            print(f"  {number:>2}. {label(name, client)}")
+        model = pick(choices)
+    if not model or model == agent.model:
+        print(f"Model: {agent.model} (not changed)")
+        return
+    agent.model = model
+    print(f"Model: {label(model, client)}")
+    if getattr(client, "effort", None):
+        set_effort(client, model, client.effort)
+
+
+def pick(names):
+    """Let the user pick a number. Everything else means no."""
+    forget_typed_keys()
+    try:
+        answer = input("Type a number, or press Enter to change nothing: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return None
+    if answer.isdecimal() and 1 <= int(answer) <= len(names):
+        return names[int(answer) - 1]
+    return None
+
+
+def go_back(agent):
+    """The model failed. Take the last one that worked, so that the chat can continue."""
+    good = agent.worked_model or DEFAULT_MODEL
+    if good != agent.model:
+        agent.model = good
+        print(f"I went back to {good}. Send your message again.")
+    else:
+        print("To take another model, type /model")
 
 
 def set_limit(agent, value):
@@ -499,10 +573,7 @@ def allow(gate, value):
 def command(agent, line, memory, gate):
     name, _, value = line.partition(" ")
     if name == "/model":
-        agent.model = value.strip() or agent.model
-        print(f"Model: {agent.model}")
-        if value.strip() and getattr(agent.client, "effort", None):
-            set_effort(agent.client, agent.model, agent.client.effort)
+        change_model(agent, value.strip())
     elif name == "/effort":
         change_effort(agent, value.strip().lower())
     elif name == "/cost":
