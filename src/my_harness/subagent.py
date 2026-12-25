@@ -102,4 +102,5 @@ class Subagents:
             session=session,
             tell=self.tell,
             gate=read_only(self.folder),
+            role="subagent",
         )

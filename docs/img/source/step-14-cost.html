@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.who{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:34px}
+.who div{background:#fff;border-radius:16px;padding:20px 24px;text-align:center}
+.down{text-align:center;margin:16px 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:36px}
+.col{border-radius:16px;padding:28px 32px}
+.a{background:#ffe7ae}.b{background:#d7f0e6}
+.col h2{margin:0 0 6px;font-size:34px}.col p{margin:0}
+.num{font-size:52px;font-weight:700;margin-top:14px}
+.why{display:grid;grid-template-columns:1fr 1fr 1fr;gap:28px;margin-top:32px}
+.cmd{color:#a4531d}
+</style>
+<h1>You see what each run costs</h1>
+<div class="sub">Each question to a model costs a little. Your agent writes down every one.</div>
+<div class="who"><div><strong>The agent</strong></div><div><strong>The judge</strong></div><div><strong>Subagents</strong></div><div><strong>Summaries</strong></div></div>
+<div class="down"><svg class="orange" width="50" height="50" viewBox="0 0 50 50"><path d="M25 6V42M10 28 25 43 40 28"/></svg></div>
+<div class="two">
+ <div class="col a"><h2>The price list</h2><p>What it should cost: tokens x price.</p><div class="num">$0.000073</div></div>
+ <div class="col b"><h2>The bill</h2><p>What OpenRouter really took.</p><div class="num">$0.000144</div></div>
+</div>
+<div class="why"><div class="card"><strong>Why two numbers?</strong><br>Several companies run the same model, at different prices.</div><div class="card"><strong>Model not in the list?</strong><br>It says <span class="cmd">not known</span>, never $0.</div><div class="card"><strong>Think longer?</strong><br><span class="cmd">--effort max</span> can cost much more.</div></div>

@@ -112,7 +112,7 @@ def test_claude_writes_the_summary_on_the_server():
     shown = []
     agent.show_usage = shown.append
     assert agent.compact()
-    assert shown == [{"sent": 70, "cached": 0, "received": 5}]
+    assert shown == [{"sent": 70, "cached": 0, "written": 0, "received": 5}]
     agent.run_turn("Which number?")
     assert requests[1]["extra_body"] == {"compaction": {"type": "summarize"}}
     assert requests[2]["messages"][0] == {"role": "assistant", "content": [BLOCK]}

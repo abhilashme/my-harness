@@ -10,7 +10,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from .provider import HarnessError, Unfinished, spent
+from .provider import HarnessError, Unfinished, calls, spent
 from .safety import Unclear, split_command, visible
 from .tools import OUTSIDE_PROJECT, ToolError, misses_project
 
@@ -104,6 +104,7 @@ class Goal:
         """Work until the goal is reached or a limit stops it. Return a Report."""
         self._can_run(verify)
         client, before = self.agent.client, spent(self.agent.client)
+        first = len(calls(client))
         client.budget = before + self.max_cost
         self.goal, self.verify = goal, verify
         try:
@@ -111,7 +112,7 @@ class Goal:
         finally:
             client.budget = None
         cost = f"{turns} turn{'s' if turns > 1 else ''}, ${spent(client) - before:.4f}"
-        if getattr(client, "no_price", False):
+        if any(call["cost"] is call["billed"] is None for call in calls(client)[first:]):
             cost += " or more, because OpenRouter gave no price for some requests"
         state = "DONE" if done else "NOT DONE"
         self.agent.notes.append(

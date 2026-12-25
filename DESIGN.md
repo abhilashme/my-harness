@@ -555,3 +555,55 @@ The agent grows through files. The formats are those of Claude Code.
 - **The server gets the other variables of your Terminal**, also other keys that you set there.
 - **Only local servers work**, not those with a `url`. Skills in the home folder do not load.
 - **Subagents have no MCP tools and do not see the list of skills.**
+
+### Step 14: cost, effort and JSON
+
+![Each call of the agent, the judge, the subagents and the summaries is written down with two numbers: what it should cost by our price list, and what OpenRouter billed. A model that is not in the list shows "not known", never $0.](docs/img/step-14-cost.png)
+
+#### Cost
+
+- **`src/my_harness/cost.py` holds the price list**: input, output, cache read and cache write for each
+  model, in dollars for one million tokens. We copied it from OpenRouter on 25 December 2026. Nothing
+  updates it by itself.
+- **There are two numbers.** The first comes from the price list. The second is what OpenRouter says that
+  it billed. Several companies run the same model at different prices, and OpenRouter chooses one for
+  each call. For Nemotron, the bill was up to 2 times the price in the list. For Claude Haiku, both were
+  equal.
+- **A model that is not in the list is "not known", never $0.** The same is true for a web search. If one
+  call has no price, the whole sum has none. The bill still shows.
+- **Every call counts:** the agent, the judge, subagents, summaries and `/dream`. Each one is a `call` line in the
+  log of the chat. If you use `/dream` and then never write a message, there is no log, so its cost only
+  shows on the screen.
+- **A headless run ends with its cost, and a chat shows it after each turn.** `/cost` shows the session by
+  model.
+- **The spending limit of goal mode uses the bill**, and the price list if there is no bill.
+
+#### Effort
+
+- **`--effort low|medium|high|xhigh|max`** sets how long the model thinks. `/effort` changes it in a chat,
+  and `/effort normal` lets the model decide. It also holds for subagents, summaries and `/dream`, not for the
+  judge.
+- **Not every model has effort levels.** The agent asks OpenRouter and warns you.
+- We measured one puzzle 5 times for each level. Tokens written, on average:
+
+  | Model | normal | low | high | max |
+  | --- | --- | --- | --- | --- |
+  | Claude Haiku 5.5 | 1,790 | 1,340 | 2,239 | 13,427 |
+  | Nemotron 3.5 Lightning | no clear effect at any level | | | |
+
+- **From `high` on, one reply can have 20,000 tokens** and not 8,000, because the thinking counts as a part of
+  the reply.
+
+#### JSON
+
+- **`--json` works with `-p` and `--goal`.** The normal output is one line of JSON: `ok`, `answer`, `error`,
+  `model`, `effort`, `session`, `cost_usd`, `billed_usd`, `not_in_price_list`, `calls` and `tokens`. All
+  other text goes to the error output, so a program can read the line.
+- **After a problem, the line comes too**, with `"ok": false` and the reason. The exit code is then 1.
+- An amount that is not known is `null`.
+
+#### A bug that this test found
+
+"say hi" made the agent create a file `hi.txt`. Its answer "How can I help you today?" has a question mark, so
+the rule from step 10 took it as a question that blocks the work. Now politeness does not count as a
+question. After the change, 6 of 6 greetings created no file, and 5 of 5 real questions still led to work.

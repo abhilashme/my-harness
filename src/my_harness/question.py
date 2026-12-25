@@ -1,5 +1,7 @@
 """The ask tool: the model asks the user one question instead of guessing."""
 
+import re
+
 from .safety import box, visible
 from .tools import ToolError, manual
 
@@ -29,6 +31,24 @@ NOBODY = (
     "is not done yet: now do the work with your tools, for example create the file with write. Code in "
     "your answer creates no file. After the work, say in your final answer what you assumed and why."
 )
+
+PLAIN_QUESTION = (
+    "This message comes from the program. If your answer above already gives all that the user asked "
+    "for, for example a greeting, send that answer again and use no tools. If you need a decision "
+    f"for the task: {NOBODY}"
+)
+# "How can I help you today?" is politeness. The model does not wait for a decision.
+POLITE = re.compile(
+    r"[^.!?\n]*\b(?:(?:can|may|could) I (?:help|assist|do for you)\b|(?:help|assist) you\b"
+    r"|(?:would you like|do you want) to (?:do|work on|build|talk about)\b|how are you|anything else"
+    r"|on your mind|are you working on)[^.!?\n]*\?",
+    re.IGNORECASE,
+)
+
+
+def asks(answer):
+    """Does this text ask for a decision?"""
+    return "?" in POLITE.sub("", answer)
 
 
 class Question:

@@ -30,7 +30,7 @@ def summarize(client, model, instructions, messages, manuals):
         try:
             reply = ask_model(
                 client, model, instructions, messages, manuals,
-                max_tokens=SUMMARY_TOKENS, compact=True,
+                max_tokens=SUMMARY_TOKENS, compact=True, by="summary",
             )
             blocks = [block.to_dict() for block in reply.content]
             done = reply.stop_reason == "compaction" and blocks
@@ -40,6 +40,7 @@ def summarize(client, model, instructions, messages, manuals):
     reply = ask_model(
         client, model, instructions, [*messages, {"role": "user", "content": PROMPT}], manuals,
         max_tokens=SUMMARY_TOKENS, tool_choice={"type": "none"} if manuals else None,
+        by="summary",
     )
     text = "\n".join(block.text for block in reply.content if block.type == "text").strip()
     complete = text and reply.stop_reason == "end_turn"

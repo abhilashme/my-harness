@@ -30,6 +30,7 @@ class Session:
         self.models = []  # the model in use at each message
         self.typed = []  # only the words of the user, for the judge
         self.used = 0  # tokens in the context window after the last reply
+        self.early_calls = []  # costs from before the file exists
         self.broken_end = False  # the file ends in the middle of a line
 
     @classmethod
@@ -97,8 +98,18 @@ class Session:
         """Write the tokens of one model call."""
         self._write([{"usage": tokens, "model": model}])
 
+    def log_call(self, call):
+        """Write what one model call cost: of the agent, the judge, a subagent or a summary."""
+        if self.path.exists():
+            self._write([{"call": call}])
+        else:
+            self.early_calls.append(call)  # do not create files for empty chats
+
     def _write(self, entries):
         lines = [self.about] if not self.path.exists() else []
+        if self.early_calls:
+            lines += [{"call": call} for call in self.early_calls]
+            self.early_calls = []
         data = "".join(json.dumps(line) + "\n" for line in lines + entries).encode()
         if self.broken_end:
             data = b"\n" + data  # do not join the line that was cut off
@@ -122,6 +133,8 @@ class Session:
                 self.typed.pop()
             else:
                 self.typed.append(entry["typed"])
+            return
+        if "call" in entry:
             return
         if "usage" in entry:
             self.used = entry["usage"]["sent"] + entry["usage"]["received"]

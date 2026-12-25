@@ -76,7 +76,7 @@ def test_usage_counts_cached_tokens(monkeypatch):
     monkeypatch.setattr(context, "context_window", lambda client, model: 10_050)
     assert "Total (about)" in report(agent)
     agent.run_turn("hi")
-    assert shown == [{"sent": 1000, "cached": 990, "received": 5}]
+    assert shown == [{"sent": 1000, "cached": 990, "written": 0, "received": 5}]
     assert "1,005" in report(agent) and "10.0% used" in report(agent)
 
 

@@ -3,8 +3,9 @@
 import json
 
 from .compaction import SMALL_CHAT, continue_task, default_limit, summarize, without_block
+from .cost import count_tokens
 from .provider import Unfinished, ask_model, context_window
-from .question import NOBODY
+from .question import PLAIN_QUESTION, asks
 from .tools import ToolError, check_inputs
 
 SHORT_ANSWER = 600  # characters
@@ -27,8 +28,10 @@ class Agent:
         tell=lambda text: None,
         gate=lambda call: None,
         alone=False,
+        role="agent",
     ):
         self.client = client
+        self.role = role  # who pays, for the log of the costs
         self.model = model
         self.told_model = model  # the model named in the conversation so far
         self.instructions = instructions  # fixed for the session
@@ -198,7 +201,7 @@ class Agent:
 
     def _only_asked(self, answer, used):
         """Is this answer just a question, before any work? A longer answer can end with an offer."""
-        return "?" in answer and len(answer) <= SHORT_ANSWER and used <= {"find", "read", "recall", "subagent"}
+        return asks(answer) and len(answer) <= SHORT_ANSWER and used <= {"find", "read", "recall", "subagent"}
 
     def _loop(self, task):
         used = set()  # the tools that ran for this task
@@ -208,7 +211,7 @@ class Agent:
             if self._too_long():
                 self.summarized = self.compact(task) or self.summarized
             reply = ask_model(
-                self.client, self.model, self.instructions, self.messages, self.manuals
+                self.client, self.model, self.instructions, self.messages, self.manuals, by=self.role
             )
             self._count(reply.usage)
             if not reply.content:
@@ -226,7 +229,7 @@ class Agent:
                 answer = "\n".join(b["text"] for b in blocks if b["type"] == "text")
                 if not reminded and self._only_asked(answer, used):
                     reminded = True
-                    self._add("user", f"[{NOBODY}]")
+                    self._add("user", f"[{PLAIN_QUESTION}]")
                     continue
                 return answer + ("\n[The reply hit the length limit.]" if cut_off else "")
 
@@ -274,21 +277,6 @@ class Agent:
         except Exception as error:
             text = f"{type(error).__name__}: {error}. Check the inputs or try another way."
             return result(call, text, failed=True)
-
-
-def count_tokens(usage):
-    """Add up the tokens. The provider reports cached tokens apart from the other input."""
-    total = {"sent": 0, "cached": 0, "received": 0}
-    usage = usage.to_dict()
-    # Anthropic reports the work on a summary only as separate steps.
-    steps = [step for step in usage.get("iterations") or [] if step["type"] == "compaction"]
-    for part in steps or [usage]:
-        cached = part.get("cache_read_input_tokens") or 0
-        written = part.get("cache_creation_input_tokens") or 0
-        total["sent"] += part["input_tokens"] + cached + written
-        total["cached"] += cached
-        total["received"] += part["output_tokens"]
-    return total
 
 
 def result(call, output, failed=False):

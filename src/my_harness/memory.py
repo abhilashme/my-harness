@@ -331,7 +331,7 @@ def dream(memory, client, model, show, show_usage):
     work = Dream(memory)
     if not work.before:
         return "The memory is empty. There is nothing to tidy."
-    helper = Agent(client, model, DREAM_RULES, work.menu, (), show, show_usage)
+    helper = Agent(client, model, DREAM_RULES, work.menu, (), show, show_usage, role="dream")
     helper.run_turn(f"Today is {date.today().isoformat()}. Tidy these notes:\n\n{work.show()}")
     if missing := work.changed & work.topics():
         helper.run_turn(f"These notes changed. Set their summaries:\n\n{work.show(missing)}")

@@ -96,7 +96,7 @@ def _write(client, model, typed, action):
         "Your answer, one line:"
     )
     messages = [{"role": "user", "content": question}]
-    reply = ask_model(client, model, RULES, messages, [], max_tokens=JUDGE_TOKENS)
+    reply = ask_model(client, model, RULES, messages, [], max_tokens=JUDGE_TOKENS, by="judge")
     if reply.stop_reason != "end_turn":
         raise NoVerdict(f"its answer is not complete ({reply.stop_reason})")
     answer = "".join(block.text for block in reply.content if block.type == "text").strip()

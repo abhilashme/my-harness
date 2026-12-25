@@ -5,11 +5,16 @@ from datetime import datetime
 
 import anthropic
 
+from .cost import record
+
 BASE_URL = "https://openrouter.ai/api"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning"
 JUDGE_MODEL = "typesafe/jev-1.16"  # it writes no text, and only picks one of our answers
 MAX_TOKENS = 8000  # the longest single reply
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+# With more effort, the model thinks longer, and that counts as a part of the reply.
+LONG_THINKING, LONG_TOKENS = {"high", "xhigh", "max"}, 20_000
 
 # OpenRouter runs this search on its own servers and charges for it, even with a free model.
 WEB_SEARCH = {
@@ -51,7 +56,14 @@ def connect():
 
 def spent(client):
     """The dollars that all requests of this program cost until now."""
-    return getattr(client, "spent", 0)
+    return sum(call["billed"] if call["billed"] is not None else call["cost"] or 0 for call in calls(client))
+
+
+def calls(client):
+    """What each request of this program cost, in order. See cost.py."""
+    if not hasattr(client, "calls"):
+        client.calls = []
+    return client.calls
 
 
 def check_budget(client):
@@ -61,11 +73,21 @@ def check_budget(client):
         raise HarnessError("Stopped at the spending limit.")
 
 
-def pay(client, cost):
-    if cost is None:
-        client.no_price = True
-    else:
-        client.spent = spent(client) + cost
+def pay(client, by, model, usage, effort=None):
+    entry = record(by, model, usage or {}, effort)
+    calls(client).append(entry)
+    log = getattr(client, "log_call", None)
+    if log:
+        log(entry)
+
+
+def effort_levels(client, model):
+    """Ask OpenRouter which efforts the model knows. Return None if we cannot find out."""
+    try:
+        reply = client.get(f"/v1/model/{model}", cast_to=object)
+        return (reply["data"].get("reasoning") or {}).get("supported_efforts") or []
+    except (anthropic.APIError, AttributeError, KeyError, TypeError, ValueError):
+        return None
 
 
 def has_summary_block(messages):
@@ -83,11 +105,20 @@ def ask_model(
     max_tokens=MAX_TOKENS,
     tool_choice=None,
     compact=False,
+    by="agent",
 ):
-    """Send the whole conversation and return one reply."""
+    """Send the whole conversation and return one reply. by says who asks, for the log."""
+    effort = getattr(client, "effort", None) if by != "judge" else None
+    if effort in LONG_THINKING:
+        max_tokens = max(max_tokens, LONG_TOKENS)
     request = {"model": model, "max_tokens": max_tokens, "messages": messages}
+    extra = {}
     if compact:
-        request["extra_body"] = {"compaction": {"type": "summarize"}}
+        extra["compaction"] = {"type": "summarize"}
+    if effort:
+        extra["output_config"] = {"effort": effort}
+    if extra:
+        request["extra_body"] = extra
     if compact or has_summary_block(messages):
         request["extra_headers"] = {"anthropic-beta": COMPACTION_BETA}
     if tool_choice:
@@ -101,7 +132,7 @@ def ask_model(
     check_budget(client)
     try:
         reply = client.messages.create(**request)
-        pay(client, getattr(reply.usage, "cost", None))
+        pay(client, by, model, reply.usage, effort)
         return reply
     except anthropic.AuthenticationError:
         raise HarnessError(f"OpenRouter refused the API key. Check {KEY_VARIABLE}.")
@@ -140,7 +171,7 @@ def decide(client, model, state, question):
         reply = client.post("/v1/decisions", cast_to=object, body=body, options={"timeout": 30})
     except anthropic.APIError as error:
         raise HarnessError(f"{model} gave no decision: {error}")
-    pay(client, (reply.get("usage") or {}).get("cost"))
+    pay(client, "judge", model, reply.get("usage"))
     answer = reply["answers"]["answer"]
     return answer["choice"], answer["probabilities"]
 

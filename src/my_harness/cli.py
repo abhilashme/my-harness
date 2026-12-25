@@ -17,12 +17,24 @@ from .context import (
     report,
     write_instructions,
 )
+from .cost import describe as describe_cost
+from .cost import dollars, total
 from .goal import MAX_COST, MAX_TURNS, USAGE, Goal, add_options, read_goal
 from .judge import judge
 from .loop import Agent
 from .mcp import Approvals, Servers, explain, server_rule
 from .memory import Memory, dream
-from .provider import DEFAULT_MODEL, JUDGE_MODEL, WEB_SEARCH, HarnessError, connect
+from .provider import (
+    DEFAULT_MODEL,
+    EFFORTS,
+    JUDGE_MODEL,
+    WEB_SEARCH,
+    HarnessError,
+    calls,
+    connect,
+    effort_levels,
+    spent,
+)
 from .question import Question
 from .safety import MODES, Gate, Offer, clean, private, read_rule, visible
 from .sessions import Session, describe, saved_sessions
@@ -31,6 +43,8 @@ from .subagent import Subagents
 from .tools import Tools
 
 HELP = """/model [name]         show or change the model
+/effort [level]       how long the model thinks: low, medium, high, xhigh, max or normal
+/cost                 show what this session cost until now
 /compact              replace the chat with a summary now
 /compact-at [tokens]  show or change the size at which that happens on its own
 /goal <text>          work alone until a check and a reviewer say done. Add --verify "pytest -q"
@@ -54,6 +68,12 @@ def main():
     )
     add_options(parser)
     parser.add_argument("--model", help=f"default: {DEFAULT_MODEL}")
+    parser.add_argument("--effort", choices=EFFORTS, help="how long the model thinks")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="for -p and --goal: print one line of JSON with the answer and the cost",
+    )
     resume = parser.add_mutually_exclusive_group()
     resume.add_argument("-c", action="store_true", help="continue the last chat in this folder")
     resume.add_argument(
@@ -90,7 +110,25 @@ def main():
     if args.goal is None and args.verify:
         parser.error("--verify works only with --goal. In a chat, type it after /goal")
     headless = args.p is not None or args.goal is not None
+    if args.json and not headless:
+        parser.error("--json works only with -p or --goal")
     servers = Servers(".", show_notice)
+    client = session = None
+    model = args.model
+
+    def finish(ok, answer=None, error=None):
+        """End a headless run with the answer and the cost."""
+        paid = calls(client) if client else []
+        if args.json:
+            line = {"ok": ok, "answer": answer, "error": error, "model": model, "effort": args.effort}
+            line["session"] = session.id if session else None
+            print(json.dumps({**line, **total(paid)}))
+            return
+        if answer is not None:
+            print(clean(answer))
+        if paid:
+            show_notice(f"[cost of this run: {describe_cost(paid)}]")
+
     try:
         somebody_there = not headless and sys.stdin.isatty()
         gate = Gate(".", args.allow, ask_user if somebody_there else None, show_notice)
@@ -118,10 +156,13 @@ def main():
         old = find_session(args)
         servers.start(lambda name, config: may_start(name, config, gate, somebody_there))
         model = args.model or (old.model if old else DEFAULT_MODEL)
+        if args.effort:
+            set_effort(client, model, args.effort)
         instructions = write_instructions(".", model, agents_md, index, skills)
         session = old or Session.new(".", model, instructions, agents_md, index)
         if not old:
             session.about["skills"] = skills
+        client.log_call = session.log_call
         agent = Agent(
             client,
             model,
@@ -168,17 +209,21 @@ def main():
 
         if args.goal is not None:
             report = reach(args.goal, args)
-            print(clean(report.text))
+            finish(report.done, report.text)
             sys.exit(0 if report.done else 1)
         if args.p is None:
             lists = {"/skills": skills or "No skills in this project.", "/mcp": servers.report()}
             chat(agent, memory, gate, reach, lists)
         else:
             memory.heard.append(args.p)
-            print(clean(agent.run_turn(args.p)))
+            finish(True, agent.run_turn(args.p))
     except HarnessError as error:
-        sys.exit(str(error))  # prints to stderr, exit code 1
+        if headless:
+            finish(False, error=str(error))
+        sys.exit(1 if args.json else str(error))  # a text goes to stderr, with exit code 1
     except KeyboardInterrupt:
+        if headless:
+            finish(False, error="The user stopped it.")
         sys.exit(130)
     finally:
         servers.stop()
@@ -323,6 +368,7 @@ def chat(agent, memory, gate, reach, lists):
             continue
         if line == "/exit":
             break
+        before = len(calls(agent.client))
         try:
             if line == "/goal" or line.startswith("/goal "):
                 start_goal(line[5:], reach)
@@ -337,6 +383,9 @@ def chat(agent, memory, gate, reach, lists):
             print("\nStopped. Files that already changed stay changed.")
         except HarnessError as error:
             print(error)
+        if paid := calls(agent.client)[before:]:
+            now = f"This session until now: {dollars(spent(agent.client))}"
+            show_notice(f"[cost: {describe_cost(paid)}. {now}]")
     if agent.messages:
         print("Chat saved. To continue it, run: my-harness -c")
 
@@ -351,6 +400,35 @@ def start_goal(line, reach):
         print("There is no --verify, so only the reviewer checks the work.")
     print("The agent works alone now and asks nothing. To stop it, press Ctrl-C.")
     print(clean(reach(goal, options).text))
+
+
+def set_effort(client, model, value):
+    """Set how long the model thinks. None: the model decides."""
+    client.effort = value
+    if value:
+        levels = effort_levels(client, model)
+        if levels == []:
+            show_notice(f"[{model} has no effort levels, so this probably changes nothing]")
+        elif levels and value not in levels:
+            show_notice(f"[{model} knows only these levels: {', '.join(reversed(levels))}]")
+
+
+def change_effort(agent, value):
+    if value in EFFORTS or value == "normal":
+        set_effort(agent.client, agent.model, None if value == "normal" else value)
+    elif value:
+        print(f"Not changed. Use one of these: {', '.join(EFFORTS)}, normal.")
+    now = getattr(agent.client, "effort", None)
+    print(f"Effort: {now or 'normal (the model decides)'}")
+
+
+def show_cost(client):
+    """Show the cost of this session, for each model."""
+    paid = calls(client)
+    for who, model in dict.fromkeys((call["by"], call["model"]) for call in paid):
+        some = [call for call in paid if (call["by"], call["model"]) == (who, model)]
+        print(f"{who:<9}{model}, {len(some)} call{'' if len(some) == 1 else 's'}: {describe_cost(some)}")
+    print(f"This session: {describe_cost(paid)}")
 
 
 def set_limit(agent, value):
@@ -413,6 +491,12 @@ def command(agent, line, memory, gate):
     if name == "/model":
         agent.model = value.strip() or agent.model
         print(f"Model: {agent.model}")
+        if value.strip() and getattr(agent.client, "effort", None):
+            set_effort(agent.client, agent.model, agent.client.effort)
+    elif name == "/effort":
+        change_effort(agent, value.strip().lower())
+    elif name == "/cost":
+        show_cost(agent.client)
     elif name == "/compact":
         if any(message["role"] == "assistant" for message in agent.messages[1:]):
             agent.compact()

@@ -68,7 +68,7 @@ def test_each_call_logs_its_tokens():
     agent.run_turn("one")
     agent.run_turn("two")
     lines = [json.loads(line) for line in agent.session.path.read_text().splitlines()]
-    usage = {"usage": {"sent": 1, "cached": 0, "received": 1}, "model": "first"}
+    usage = {"usage": {"sent": 1, "cached": 0, "written": 0, "received": 1}, "model": "first"}
     assert [line for line in lines if "usage" in line] == [usage, usage]
     assert start(session=reopen())[0].used == 2
 

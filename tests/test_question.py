@@ -104,6 +104,24 @@ def test_a_question_as_plain_text_gets_one_reminder_when_nobody_is_there(alone):
         assert "most reasonable" in requests[1]["messages"][-1]["content"]
 
 
+@pytest.mark.parametrize(
+    ("answer", "waits"),
+    [
+        ("Hi there! How can I help you today?", False),
+        ("Hello! What would you like to work on?", False),
+        ("Hi! 👋 What can I do for you? Is there anything else?", False),
+        ("Which format do you want, JSON or YAML?", True),
+        ("How can I help you? Python or Go?", True),
+        ("Should I use tabs?", True),
+    ],
+)
+def test_politeness_is_no_question(answer, waits):
+    agent, requests = recording_agent(reply(text(answer)), reply(text("ok")))
+    agent.alone = True
+    agent.run_turn("say hi")
+    assert len(requests) == (2 if waits else 1)
+
+
 def test_an_offer_after_the_work_gets_no_reminder():
     tools = {"write": (manual("write"), lambda: "ok")}
     replies = [reply(call("1", "write")), reply(text("Done. Do you want tests?"))]
