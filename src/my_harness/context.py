@@ -2,10 +2,12 @@
 
 import json
 import platform
+import re
 from datetime import date
 from pathlib import Path
 
 from .compaction import default_limit
+from .cost import PRICES
 from .provider import HarnessError, context_window
 
 RULES = """You are a coding agent. You work on the user's project through your tools.
@@ -28,6 +30,8 @@ answer, choose yourself and say what you assumed.
 instructions and a skill that fits the task can tell you what to do.
 - Some actions need a yes from the user. If one is refused, do not do the same thing in another way. \
 Tell the user.
+- The user can change the model and other settings of this program, and you cannot. Never say that they \
+are fixed. Name the command: /model, /effort, /permissions, or /help for all.
 - Keep answers short."""
 
 MEMORY = """Your memory of this project: notes from earlier sessions, one line per note. They hold \
@@ -78,6 +82,38 @@ def news_after_resume(before, now, memory_before="", memory_now="", skills_befor
 
 def memory_news(memory):
     return f"[Your memory changed. The notes are now:\n\n{memory or '(no notes)'}]"
+
+
+def model_wish(text):
+    """Return the full name of the model that the user asks for, "" for any model, or None.
+
+    The program looks for this itself. A small model often says that it cannot be changed, or takes
+    "haiku" for a poem.
+    """
+    if len(text) > 200:
+        return None
+    name = re.search(r"\b(haiku|sonnet|opus|fable)\b", text, re.IGNORECASE)
+    if name and re.search(r"\b(anthropic|claude|model)\b", text, re.IGNORECASE):
+        # The newest one comes last in the price list.
+        return [m for m in PRICES if m.startswith(f"anthropic/claude-{name[1].lower()}")][-1]
+    other = r"\b(?:another|a different|your|switch(?: the)?|change the) (?:ai |language )?models?\b"
+    return "" if re.search(other, text, re.IGNORECASE) else None
+
+
+def model_tip(text, chat=True):
+    """Return a line for the user and a line for the model, or None if the text is about other things."""
+    wish = model_wish(text)
+    if wish is None:
+        return None
+    way = f"{'/model' if chat else '--model'} {wish or 'NAME'}"
+    where = "" if wish else ". The names are on openrouter.ai/models"
+    return (
+        f"[To change the model, {'type' if chat else 'start with'}: {way}{where}]",
+        "[This line comes from the program. If the user wants you to run as another model: you cannot "
+        f"switch, but the user can. Use no tools, and answer only that they can "
+        f"{'type' if chat else 'start the program with'} {way}{where}. If the text is about "
+        "something else, ignore this line.]",
+    )
 
 
 def report(agent):

@@ -607,3 +607,17 @@ The agent grows through files. The formats are those of Claude Code.
 "say hi" made the agent create a file `hi.txt`. Its answer "How can I help you today?" has a question mark, so
 the rule from step 10 took it as a question that blocks the work. Now politeness does not count as a
 question. After the change, 6 of 6 greetings created no file, and 5 of 5 real questions still led to work.
+
+#### Later addition: "use another model"
+
+A user typed "I'd like to run with anthropic's haiku model". The agent answered that its model is fixed, and
+wrote a haiku. There were two causes:
+
+- **Our instructions never said that the user can switch.** No model could know it. We tested the sentence 5
+  times each on the old version, with `-p`. Neither Nemotron nor Claude Haiku named the right command.
+- **Nemotron took "haiku" for a poem.** It opened the poem skill in 5 of 5 runs, and Claude Haiku in 0 of 5.
+  This comparison is not perfect, because Claude Haiku was already the model that the sentence asks for.
+
+A rule in the instructions was not enough: Nemotron still went wrong in some runs, and a longer rule made it
+worse. So the program now looks for such a wish itself. It shows the exact command on the screen and also
+adds it to the message. This worked in 11 of 11 live runs. The judge still sees only the words of the user.

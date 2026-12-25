@@ -12,6 +12,7 @@ except ImportError:  # Windows
 from .compaction import MIN_LIMIT
 from .context import (
     memory_news,
+    model_tip,
     news_after_resume,
     read_project_instructions,
     report,
@@ -216,7 +217,7 @@ def main():
             chat(agent, memory, gate, reach, lists)
         else:
             memory.heard.append(args.p)
-            finish(True, agent.run_turn(args.p))
+            finish(True, run_typed(agent, args.p, chat=False))
     except HarnessError as error:
         if headless:
             finish(False, error=str(error))
@@ -378,7 +379,7 @@ def chat(agent, memory, gate, reach, lists):
                 command(agent, line, memory, gate)
             else:
                 memory.heard.append(line)
-                print(clean(agent.run_turn(line)))
+                print(clean(run_typed(agent, line)))
         except KeyboardInterrupt:
             print("\nStopped. Files that already changed stay changed.")
         except HarnessError as error:
@@ -388,6 +389,15 @@ def chat(agent, memory, gate, reach, lists):
             show_notice(f"[cost: {describe_cost(paid)}. {now}]")
     if agent.messages:
         print("Chat saved. To continue it, run: my-harness -c")
+
+
+def run_typed(agent, text, chat=True):
+    """Run what the user typed. If they want another model, show how."""
+    tip = model_tip(text, chat)
+    if not tip:
+        return agent.run_turn(text)
+    show_notice(tip[0])
+    return agent.run_turn(f"{text}\n\n{tip[1]}", typed=text)
 
 
 def start_goal(line, reach):
