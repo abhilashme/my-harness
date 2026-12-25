@@ -8,10 +8,11 @@ import argparse
 import re
 import shlex
 from dataclasses import dataclass
+from pathlib import Path
 
 from .provider import HarnessError, Unfinished, spent
 from .safety import Unclear, split_command, visible
-from .tools import ToolError
+from .tools import OUTSIDE_PROJECT, ToolError, misses_project
 
 MAX_TURNS = 10
 MAX_COST = 0.50  # dollars
@@ -119,7 +120,9 @@ class Goal:
         return Report(done, f"{state} ({cost})\n\n{text}")
 
     def _can_run(self, verify):
-        """Stop before the work if the check needs a program that is not installed."""
+        """Stop before the work if the check cannot work here."""
+        if misses_project(verify or "", "."):
+            raise HarnessError(f'Not started. {OUTSIDE_PROJECT[1:-1]}')
         try:
             parts = split_command(verify or "")
         except Unclear:  # we cannot read it, so the first run shows if it works
@@ -128,10 +131,13 @@ class Goal:
             # A path can be a file that the agent must still create, and A=1 is a setting.
             if "/" in name or "=" in name or not self.run(f"type {shlex.quote(name)}", 10)[1]:
                 continue
-            hint = ' With uv, you can use "uvx pytest -q".' if name == "pytest" else ""
             raise HarnessError(
-                f"Not started: the check cannot run, because '{visible(name)}' is not installed.{hint}"
+                f"Not started: the check cannot run, because '{visible(name)}' is not installed."
+                + (f' Use this check: "{self._tests()}"' if name == "pytest" else "")
             )
+
+    def _tests(self):
+        return "uv run pytest -q" if Path("pyproject.toml").is_file() else "uvx pytest -q"
 
     def _turns(self):
         steps = STEPS.format(

@@ -386,6 +386,16 @@ The full text is in `judge.py`.
 - **What you type goes to one more company**, TypeSafe. Do not type passwords in the chat.
 - **It is not a guarantee.** 74 cases are a small test. For important files, use `ask`.
 
+**What a real log showed.** One chat had about 25 variations of one test command, and the program asked
+or refused again and again. There were three causes, and we fixed each one:
+
+- `uvx pytest` runs the tests without the project, so it can never work here. Now the result says so and
+  names the command that works: `uv run pytest -q`. Goal mode does not start with such a check.
+- The judge did not trust `uvx`, because it can download programs. Now a famous developer tool such as
+  `uvx pytest` is a normal step. An unknown package is still refused, or you decide.
+- The judge doubted each test command that you did not name yourself. Now all commands that run the same
+  tests are normal.
+
 ### Step 9: search
 
 ![Before, the model used shell commands or read every file, and that needed a yes or many tokens. Now one search with the find tool gives the matching lines and counts them. It stops at 200 results, 30,000 characters or 10 seconds. It never shows what is inside secret files.](docs/img/step-9-search.png)

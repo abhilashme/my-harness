@@ -163,6 +163,20 @@ def shorten(text):
     return f"{text[:half]}\n[{cut} characters cut. Ask for a smaller part.]\n{text[-half:]}"
 
 
+OUTSIDE_PROJECT = (
+    "[uvx runs pytest without this project, so the tests cannot import its code or its packages. "
+    "Use: uv run pytest -q]"
+)
+
+
+def misses_project(command, folder):
+    """Does this run the tests of a Python project with uvx, but without the project?"""
+    uvx = re.search(r"\b(?:uvx|uv\s+tool\s+run)\b[^;&|\n]*\bpytest\b", command)
+    if not uvx or re.search(r"--(?:with|from)", uvx[0]):
+        return False
+    return (Path(folder) / "pyproject.toml").is_file()
+
+
 class Tools:
     def __init__(self, folder=".", private=lambda file, folder, project: False):
         self.private = private  # tells find which files it may not look into
@@ -226,7 +240,10 @@ class Tools:
 
     def bash(self, command, timeout=120):
         text, code = self.run(command, min(timeout, MAX_TIMEOUT))
-        return text if code == 0 else f"{text}\n[Exit code {code}]"
+        if code == 0 and "error" not in text:
+            return text
+        hint = f"\n{OUTSIDE_PROJECT}" if misses_project(command, self.folder) else ""
+        return f"{text}{hint}" + (f"\n[Exit code {code}]" if code else "")
 
     def run(self, command, timeout):
         """Run a command and return its output and its exit code."""

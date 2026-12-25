@@ -10,6 +10,7 @@ from my_harness import cli
 from my_harness.goal import read_goal, read_verdict
 from my_harness.provider import HarnessError
 from my_harness.safety import Gate
+from my_harness.tools import Tools
 
 CLAIM = "GOAL DONE\nI wrote app.py and ran the test: 1 passed."
 
@@ -207,3 +208,15 @@ def test_a_check_that_cannot_start_costs_nothing(monkeypatch, project):  # noqa:
             run_cli(monkeypatch, [], "--goal", "Make it", "--verify", check)
     replies = [said(CLAIM), said("VERDICT: DONE")]
     goal(monkeypatch, replies, "--verify", "A=1 ls && true || ./later.sh", code=0)
+
+
+def test_uvx_tests_in_a_project_miss_the_project(monkeypatch, project):  # noqa: F811
+    tools = Tools(project)
+    failing = "echo uvx pytest; false"
+    assert "uv run pytest" not in tools.bash("uvx() { echo error; }; uvx pytest -q")
+    (project / "pyproject.toml").write_text("[project]")
+    assert "Use: uv run pytest -q]" in tools.bash("uvx() { echo error; }; uvx pytest -q")
+    assert "uv run pytest" in tools.bash(failing)
+    assert "uv run" not in tools.bash("uvx() { false; }; uvx --with-editable . pytest -q")
+    with pytest.raises(SystemExit, match="Not started. .*uv run pytest -q"):
+        run_cli(monkeypatch, [], "--goal", "Make it", "--verify", "uvx pytest -q")
