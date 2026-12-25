@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.top{display:grid;grid-template-columns:340px 1fr 420px 1fr 340px;align-items:center;margin-top:36px}
+.box{border-radius:16px;padding:28px 30px;min-height:168px;display:flex;flex-direction:column;justify-content:center;gap:6px}
+.box b,.band b{font-size:32px}
+.green-bg{background:#d7f0e6}.dark span{color:#cfe3db}
+.a{text-align:center;font-weight:600;font-size:21px;line-height:1.2}
+.a svg{display:block;margin:4px auto}
+.v{display:grid;grid-template-columns:1fr 1fr;width:660px;margin:12px auto;font-weight:600;font-size:21px;gap:30px}
+.v div{display:flex;align-items:center;gap:14px}.v div:first-child{justify-content:flex-end}
+.gate{background:#ffe7ae;border-radius:16px;padding:24px 30px;display:grid;grid-template-columns:330px 1fr 1fr 1fr;gap:20px;align-items:center}
+.gate b{font-size:32px;display:block}
+.tools{display:grid;grid-template-columns:repeat(5,1fr);gap:20px}
+.tools .card b,.store .card b{display:block;margin-bottom:4px}
+.card{font-size:23px}
+.tools .card{border-top:8px solid #d9793b}
+.store{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.store .card{background:#d7f0e6}
+</style>
+<h1>How the agent fits together</h1>
+<div class="sub">The model only writes text. The program around it does the work, checks it, and remembers it.</div>
+<div class="top">
+ <div class="box green-bg"><b>You</b><span>In a chat, or through a script</span></div>
+ <div class="a">Task<svg class="orange" width="110" height="36" viewBox="0 0 110 36"><path d="M6 18H102M88 5 103 18 88 31"/></svg><svg class="green" width="110" height="36" viewBox="0 0 110 36"><path d="M104 18H8M22 5 7 18 22 31"/></svg>Answer</div>
+ <div class="box dark"><b>The loop</b><span>Repeats until the task is done</span></div>
+ <div class="a">Context<svg class="orange" width="110" height="36" viewBox="0 0 110 36"><path d="M6 18H102M88 5 103 18 88 31"/></svg><svg class="green" width="110" height="36" viewBox="0 0 110 36"><path d="M104 18H8M22 5 7 18 22 31"/></svg>Next step</div>
+ <div class="box dark"><b>The model</b><span>Decides the next step. You can change it</span></div>
+</div>
+<div class="v"><div>Action<svg class="orange" width="36" height="64" viewBox="0 0 36 64"><path d="M18 6V56M5 42 18 57 31 42"/></svg></div><div><svg class="green" width="36" height="64" viewBox="0 0 36 64"><path d="M18 58V8M5 22 18 7 31 22"/></svg>Result</div></div>
+<div class="gate"><div><b>Safety gate</b>Every action stops here</div><div class="card"><strong>1. Rules</strong><br>Safe actions go through</div><div class="card"><strong>2. AI judge</strong><br>Looks at risky ones</div><div class="card"><strong>3. You</strong><br>Decide in case of doubt</div></div>
+<div class="v"><div>Allowed<svg class="orange" width="36" height="64" viewBox="0 0 36 64"><path d="M18 6V56M5 42 18 57 31 42"/></svg></div><div><svg class="green" width="36" height="64" viewBox="0 0 36 64"><path d="M18 58V8M5 22 18 7 31 22"/></svg>Result</div></div>
+<div class="tools"><div class="card"><b>Files</b>Read, write, edit</div><div class="card"><b>Search</b>Find files and text</div><div class="card"><b>Commands</b>Run tests and scripts</div><div class="card"><b>Subagents</b>Read a lot, report briefly</div><div class="card"><b>MCP servers</b>Tools from others</div></div>
+<h2>Saved on your computer</h2>
+<div class="store"><div class="card"><b>Chats</b>Continue an old one</div><div class="card"><b>Memory</b>Facts for later chats</div><div class="card"><b>Project rules</b>AGENTS.md and skills</div><div class="card"><b>Cost</b>What each run cost you</div></div>

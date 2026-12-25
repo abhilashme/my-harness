@@ -6,6 +6,10 @@ It follows the 15 steps in
 [Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness) by Paweł Huryn.
 All 15 are done.
 
+## Architecture
+
+![You give the loop a task. The loop asks the model for the next step. Each action goes through the safety gate: rules, then the AI judge, then you. Allowed actions run as tools, and the result goes back to the loop. Chats, memory, project rules and costs are saved on your computer.](docs/img/architecture.png)
+
 ## Files
 
 - `loop.py`: the loop. Start here.
