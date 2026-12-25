@@ -35,6 +35,7 @@ class Agent:
         self.show = show  # tells the user about each tool call
         self.show_usage = show_usage  # tells the user the tokens of each model call
         self.messages = []  # only grows, until a summary replaces it
+        self.typed = []  # only the words of the user, for the judge
         self.limit = limit  # compact at this many tokens. None: choose one for the model
         self.limits = {}  # model -> the limit that we chose
         self.compactions = 0
@@ -51,6 +52,7 @@ class Agent:
     def resume(self, news):
         """Continue the chat that the session holds."""
         self.messages = list(self.session.messages)
+        self.typed = list(self.session.typed)
         self.told_model = self.session.model
         self.used = self.session.used
         last = self.messages[-1] if self.messages else None
@@ -68,6 +70,15 @@ class Agent:
     def _add(self, role, content):
         self.messages.append({"role": role, "content": content})
         self._save()
+
+    def _log_typed(self, text):
+        """Keep the user's words apart from all other text. None takes back the last ones."""
+        if text is None:
+            self.typed.pop()
+        else:
+            self.typed.append(text)
+        if self.session:
+            self.session.log_typed(text)
 
     def _save(self):
         if self.session:
@@ -88,6 +99,7 @@ class Agent:
             notes.append(f"[The model is now {self.model}.]")
             self.told_model = self.model
         self.notes = []
+        self._log_typed(task)
         try:
             self._add("user", "\n\n".join([*notes, task]))
             return self._loop(task)
@@ -95,11 +107,13 @@ class Agent:
             if len(self.messages) == start + 1 and self.compactions == compactions:
                 del self.messages[start:]  # nothing happened yet, so forget the task
                 self.told_model, self.notes = told_before, notes_before
+                self._log_typed(None)
                 self._save()
             else:
                 # Tools ran. Keep them, so the model knows what it already changed.
                 note = "[This turn stopped before you finished. Wait for the next message.]"
                 self._add("user", note)
+                self._log_typed("[The work on the message above stopped before its end.]")
             raise
 
     def size(self):

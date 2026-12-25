@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.sees{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:34px}
+.box{border-radius:16px;padding:24px 28px}
+.yes{background:#d7f0e6}.no{background:#f6dcd4}
+.box h2{margin:0 0 6px;font-size:29px}
+.i{background:#fff;border-radius:10px;padding:12px 18px;margin-top:12px}
+.judge{background:#d9793b;color:#fff;border-radius:16px;padding:20px;text-align:center;font-weight:700;margin:30px auto 0;width:620px}
+.down{display:block;margin:16px auto 0}
+.out{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;margin-top:16px}
+.o{border-radius:16px;padding:22px 24px;color:#fff}
+.o b{display:block;font-size:31px;margin-bottom:6px}
+.g1{background:#2c7a63}.g2{background:#c2553a}.g3{background:#14302a}
+.o.g4{background:#fff;color:#14302a}
+.always{background:#ffe7ae;border-radius:16px;padding:24px 28px;margin-top:32px;display:grid;grid-template-columns:auto 1fr;gap:34px;align-items:center}
+.modes{margin-top:32px;display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.modes .win{padding:20px 24px;font-size:22px}
+.modes span{display:block;color:#ffd27a;margin-bottom:6px}
+.modes em{font-style:normal;font-family:Inter,sans-serif}
+</style>
+<h1>An AI judge answers for you</h1>
+<div class="sub">Too many questions make people say yes without reading. A second AI takes the easy ones.</div>
+<div class="sees">
+ <div class="box yes"><h2>The judge sees</h2><div class="i">What you typed</div><div class="i">The exact action</div></div>
+ <div class="box no"><h2>The judge never sees</h2><div class="i">Files and web pages, which can hold tricks</div><div class="i">What the agent says about its action</div></div>
+</div>
+<div class="judge">Does the user want exactly this action?</div>
+<svg class="down orange" width="50" height="50" viewBox="0 0 50 50"><path d="M25 4V42M10 28 25 43 40 28"/></svg>
+<div class="out">
+ <div class="o g1"><b>Allow</b>It runs</div><div class="o g2"><b>Deny</b>Refused</div><div class="o g3"><b>Unsure</b>You decide</div><div class="o g4"><b>Error</b>Refused</div>
+</div>
+<div class="always"><strong>These skip the judge<br>and always come to you</strong><div>Passwords and keys, such as .env<br>Files that run later, such as .zshrc or a Makefile</div></div>
+<div class="modes">
+ <div class="dark win cmd"><span>/permissions ask</span><em>You decide. This is the normal mode.</em></div>
+ <div class="dark win cmd"><span>/permissions judge</span><em>The AI judge decides the easy ones.</em></div>
+ <div class="dark win cmd"><span>/permissions all</span><em>Nobody checks. Dangerous.</em></div>
+</div>

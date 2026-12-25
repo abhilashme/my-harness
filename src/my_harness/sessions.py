@@ -28,6 +28,7 @@ class Session:
         self.about = about  # title, model, instructions, AGENTS.md and memory at the start
         self.messages = []  # what the file holds
         self.models = []  # the model in use at each message
+        self.typed = []  # only the words of the user, for the judge
         self.used = 0  # tokens in the context window after the last reply
         self.broken_end = False  # the file ends in the middle of a line
 
@@ -88,6 +89,10 @@ class Session:
         """Write the summary. The older lines stay, but a continued chat starts here."""
         self._write([{"compact": messages, "model": model}])
 
+    def log_typed(self, text):
+        """Write what the user typed. None takes back the last one."""
+        self._write([{"typed": text}])
+
     def log_usage(self, tokens, model):
         """Write the tokens of one model call."""
         self._write([{"usage": tokens, "model": model}])
@@ -112,6 +117,12 @@ class Session:
             self._apply(entry)
 
     def _apply(self, entry):
+        if "typed" in entry:
+            if entry["typed"] is None:
+                self.typed.pop()
+            else:
+                self.typed.append(entry["typed"])
+            return
         if "usage" in entry:
             self.used = entry["usage"]["sent"] + entry["usage"]["received"]
             return

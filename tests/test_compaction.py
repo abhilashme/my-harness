@@ -194,7 +194,7 @@ def test_limit_changes_in_chat(capsys):
     agent, _ = agent_at(None)
     agent.client.get = lambda path, cast_to: {"data": {"endpoints": [{"context_length": 10**6}]}}
     for value, limit in [("5,000", 5000), ("", 5000), ("100", 5000), ("no", 5000), ("normal", None)]:
-        cli.command(agent, f"/compact-at {value}".strip(), None)
+        cli.command(agent, f"/compact-at {value}".strip(), None, None)
         assert agent.limit == limit
     shown = capsys.readouterr().out
     assert shown.count("at 5,000 tokens") == 4 and shown.count("Not changed") == 2

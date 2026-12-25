@@ -17,10 +17,11 @@ from .context import (
     report,
     write_instructions,
 )
+from .judge import judge
 from .loop import Agent
 from .memory import Memory, dream
-from .provider import DEFAULT_MODEL, WEB_SEARCH, HarnessError, connect
-from .safety import Gate, clean, private, visible
+from .provider import DEFAULT_MODEL, JUDGE_MODEL, WEB_SEARCH, HarnessError, connect
+from .safety import MODES, Gate, clean, private, visible
 from .sessions import Session, describe, saved_sessions
 from .tools import Tools
 
@@ -28,6 +29,7 @@ HELP = """/model [name]         show or change the model
 /compact              replace the chat with a summary now
 /compact-at [tokens]  show or change the size at which that happens on its own
 /dream                tidy the memory: merge notes and drop old facts
+/permissions [mode]   who decides about risky actions: ask (you), judge (an AI) or all (nobody)
 /context              show what fills the context window
 /help                 show this list
 /exit                 quit
@@ -52,6 +54,13 @@ def main():
         help='run commands that start like this without asking, for example --allow "pytest"',
     )
     parser.add_argument(
+        "--permissions",
+        choices=MODES,
+        default="ask",
+        help="who decides about risky actions: ask (you), judge (an AI) or all (nobody)",
+    )
+    parser.add_argument("--judge-model", metavar="MODEL", help=f"default: {JUDGE_MODEL}")
+    parser.add_argument(
         "--compact-at",
         metavar="TOKENS",
         type=int,
@@ -65,6 +74,7 @@ def main():
     try:
         somebody_there = args.p is None and sys.stdin.isatty()
         gate = Gate(".", args.allow, ask_user if somebody_there else None, show_notice)
+        gate.mode = args.permissions
         client = connect()
         agents_md = read_project_instructions(".")
         memory = Memory(".")
@@ -87,6 +97,8 @@ def main():
             show_notice,
             gate,
         )
+        judge_model = args.judge_model or JUDGE_MODEL
+        gate.judge = lambda action: judge(client, judge_model, agent.typed, action)
         if old:
             about = old.about
             news = news_after_resume(
@@ -95,7 +107,7 @@ def main():
             agent.resume(news)
             print(f"Continuing: {old.about.get('title', '')[:60]}", file=sys.stderr)
         if args.p is None:
-            chat(agent, memory)
+            chat(agent, memory, gate)
         else:
             memory.heard.append(args.p)
             print(clean(agent.run_turn(args.p)))
@@ -173,7 +185,7 @@ def show_notice(text):
     print(f"   {text}", file=sys.stderr, flush=True)
 
 
-def chat(agent, memory):
+def chat(agent, memory, gate):
     print(f"Model: {agent.model}. Type /help for commands.")
     while True:
         try:
@@ -190,7 +202,7 @@ def chat(agent, memory):
             break
         try:
             if line.startswith("/"):
-                command(agent, line, memory)
+                command(agent, line, memory, gate)
             else:
                 memory.heard.append(line)
                 print(clean(agent.run_turn(line)))
@@ -224,7 +236,21 @@ def tidy(agent, memory):
             agent.notes.append(memory_news(after))
 
 
-def command(agent, line, memory):
+def set_permissions(gate, value):
+    if value in MODES:
+        gate.mode = value
+    elif value:
+        print("Not changed. Use one of these:")
+    for mode, meaning in MODES.items():
+        print(f"{'*' if mode == gate.mode else ' '} {mode:<6} {meaning}")
+    if gate.mode == "all":
+        print(
+            "Warning: nothing protects you now. The agent can delete files and read your keys. "
+            "To stop this, type /permissions ask."
+        )
+
+
+def command(agent, line, memory, gate):
     name, _, value = line.partition(" ")
     if name == "/model":
         agent.model = value.strip() or agent.model
@@ -238,6 +264,8 @@ def command(agent, line, memory):
         set_limit(agent, value.strip())
     elif name == "/dream":
         tidy(agent, memory)
+    elif name == "/permissions":
+        set_permissions(gate, value.strip().lower())
     elif name == "/context":
         print(report(agent))
     elif name == "/help":

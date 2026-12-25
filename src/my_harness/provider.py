@@ -8,6 +8,7 @@ import anthropic
 BASE_URL = "https://openrouter.ai/api"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning"
+JUDGE_MODEL = "typesafe/jev-1.16"  # it writes no text, and only picks one of our answers
 MAX_TOKENS = 8000  # the longest single reply
 
 # OpenRouter runs this search on its own servers and charges for it, even with a free model.
@@ -103,6 +104,17 @@ def ask_model(
         if error.status_code == 404:
             raise HarnessError(f"{model} is not available right now. Pick another model.")
         raise HarnessError(f"OpenRouter returned an error: {error}")
+
+
+def decide(client, model, state, question):
+    """Ask a decision model to pick one answer. Return the answer and its probabilities."""
+    body = {"model": model, "state": state, "questions": {"answer": question}}
+    try:
+        reply = client.post("/v1/decisions", cast_to=object, body=body, options={"timeout": 30})
+    except anthropic.APIError as error:
+        raise HarnessError(f"{model} gave no decision: {error}")
+    answer = reply["answers"]["answer"]
+    return answer["choice"], answer["probabilities"]
 
 
 def context_window(client, model):

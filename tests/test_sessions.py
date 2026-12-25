@@ -51,9 +51,9 @@ def test_a_crash_during_a_tool_is_answered():
     file = agent.session.path
     with pytest.raises(SystemExit):
         agent.run_turn("go")
-    # Lines: about, task, usage, call, result, note. Cut the file inside the result.
+    # Lines: about, typed words, task, usage, call, result, note. Cut the file inside the result.
     lines = file.read_text().splitlines(keepends=True)
-    file.write_text("".join(lines[:4]) + lines[4][:20])
+    file.write_text("".join(lines[:5]) + lines[5][:20])
     before = file.read_bytes()
     again, requests = start(reply(text("ok")), session=reopen())
     again.run_turn("continue")

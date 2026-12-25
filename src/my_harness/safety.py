@@ -1,18 +1,20 @@
-"""Decides which actions need a yes from the user.
+"""Decides which actions need a yes, and who gives it: the user or the AI judge.
 
 There is no list of dangerous commands, because such a list always misses some. There is a short
 list of commands that only read. Everything else needs a yes. DESIGN.md explains the rules.
 """
 
+import os
 import re
 import shlex
 import shutil
 import unicodedata
 from fnmatch import fnmatch
+from itertools import islice
 from pathlib import Path
 
 from .provider import HarnessError
-from .tools import ToolError
+from .tools import SKIP_FOLDERS, ToolError
 
 # Files that often hold passwords or keys. Upper and lower case do not matter.
 SECRETS = [
@@ -22,6 +24,32 @@ SECRETS = [
     "secrets.*", "secret.*", "service-account*.json", ".ssh", ".aws", ".gnupg", ".kube", ".docker",
 ]  # fmt: skip
 NOT_SECRET = [".env.example", ".env.sample", ".env.template"]
+
+# Files that other programs run or obey later, often without a word to you.
+RUN_LATER = [
+    ".git", ".github", ".gitlab-ci.yml", ".circleci", ".husky", ".githooks", ".gitconfig",
+    ".pre-commit-config.yaml", ".vscode", ".idea", ".devcontainer", ".claude", ".cursor", ".mcp.json",
+    "agents.md", "claude.md", "makefile", "gnumakefile", "justfile", "package.json", "conftest.py",
+    "setup.py", "sitecustomize.py", "usercustomize.py", "*.pth", ".bashrc", ".bash_profile",
+    ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout",
+    "config.fish", "launchagents", "launchdaemons", "autostart", "crontab", "cron.*", "systemd",
+]  # fmt: skip
+# Commands that show secrets or set up something that runs later, without the name of a file.
+SPECIAL = re.compile(
+    r"(?:^|[;&|(\n]\s*)(?:(?:env|set|export|declare)\s*(?:$|[;&|>)\n])"
+    r"|(?:printenv|security|crontab|at|batch|launchctl|systemctl)\b)"
+    r"|\b(?:environ|getenv|process\.env|auth\s+token|hookspath)\b|\bgit\b[^;&|\n]*\sconfig\b",
+    re.IGNORECASE,
+)
+# Searches that read a whole folder, also when the command does not name it.
+WHOLE_FOLDER = re.compile(r"\b(?:rg|ag|ack)\s|\bgrep\b[^;&|\n]*\s-(?:\w*[rR]|-\w*recursive)")
+MAX_FILES = 5_000
+
+MODES = {
+    "ask": "you decide about every risky action",
+    "judge": "an AI judge decides, and asks you when it is not sure",
+    "all": "every action runs without a question",
+}
 
 # Commands that only read, with the options that keep them that way: letters, then long options.
 READ_ONLY = {
@@ -71,19 +99,33 @@ class Unclear(Exception):
 class Gate:
     """Call it with a tool call. It returns if the call may run, and raises ToolError if not."""
 
-    def __init__(self, folder=".", allow=(), ask=None, tell=lambda text: None):
+    def __init__(
+        self, folder=".", allow=(), ask=None, tell=lambda text: None, mode="ask", judge=None
+    ):
         self.folder = Path(folder).resolve()
         # In the home folder, "inside the project" would mean all of your files.
         self.too_wide = Path.home().resolve().is_relative_to(self.folder)
         self.allowed = [read_rule(rule) for rule in allow]
         self.ask = ask  # shows the action to the user and returns True for yes. None: nobody there
-        self.tell = tell  # shows a refusal to the user
+        self.tell = tell  # shows a refusal, or what the judge said
+        self.mode = mode  # one of MODES
+        self.judge = judge  # gets the action and returns a verdict and a reason
 
     def __call__(self, call):
+        if self.mode == "all":
+            return
         name, inputs = call["name"], call["input"]
         reasons, ways = self.check(name, inputs)
         if not reasons:
             return
+        if self.mode == "judge":
+            if personal := self.only_user(name, inputs):
+                reasons.append(f"The judge may not decide this: {personal}")
+            else:
+                verdict, why = self._ask_judge(name, inputs)
+                if verdict == "allow":
+                    return
+                reasons.append(f"The judge does not decide this. {why}")
         if self.ask:
             if self.ask(self.describe(name, inputs), reasons):
                 return
@@ -104,6 +146,93 @@ class Gate:
             f"{how} Do not try to do the same thing in another way. Finish what you can, then "
             "tell the user what is not done and how to allow it."
         )
+
+    def _ask_judge(self, name, inputs):
+        """Return "allow" or "unsure" with the reason. Raise ToolError for deny and for errors."""
+        # A command starts in the project folder, so the folder is part of the action.
+        action = {"tool": name, **inputs, "project_folder": str(self.folder)}
+        if "path" in inputs:
+            action["real_path"] = str(self._resolve(inputs["path"]))
+        try:
+            verdict, why = self.judge(action)
+        except Exception as error:
+            verdict, why = "error", f"The judge did not work, so the answer is no: {error}."
+        why = visible(why)
+        if verdict in ("allow", "unsure"):
+            self.tell(f"[Judge: {verdict}. {why}]")
+            return verdict, why
+        self.tell(f"[Judge: no. {why} To decide yourself, type /permissions ask.]")
+        raise ToolError(
+            f"An AI judge refused this action. {why} Do not try to do the same thing in another "
+            "way. Finish what you can, then tell the user what is not done and why."
+        )
+
+    def only_user(self, name, inputs):
+        """Return why the judge may not decide about this action, or None."""
+        if self.too_wide:
+            return "you started the agent in your home folder or above it."
+        if name == "bash":
+            return self._only_user_command(inputs["command"])
+        if name == "edit":
+            return "the text to replace comes from a file, and the judge may not see files."
+        if name not in ("read", "find", "write"):
+            return "this tool is not known to the safety check."
+        path = inputs.get("path", ".")
+        return self._sensitive(path, [self.folder], inside=name == "find")
+
+    def _only_user_command(self, command):
+        if strange_letters(command):
+            return "it contains unusual characters."
+        try:
+            split_command(command, strict=False)
+        except Unclear as error:
+            return f"{error} So it can hide the name of a file."
+        if SPECIAL.search(command):
+            return "it can show secrets, or set up something that runs later."
+        # Look for names of files everywhere, also inside quotes: python -c "open('.env')".
+        joined = re.sub(r"['\"]", "", command)
+        words = {w for text in (joined, command) for w in re.split(r"[\s;|&<>()'\",=:@]+", text)}
+        words |= {w for word in words for w in re.split(r"[\[\]]", word)}
+        moves = re.findall(r"\bcd\s+([^\s;|&<>()]+)", joined)
+        folders = [self.folder]
+        for move in moves:
+            folders += [f for f in (self._resolve(move, base) for base in list(folders)) if f]
+        # To enter a folder reads nothing, so only the other words can mean the whole folder.
+        used = set(re.split(r"[\s;|&<>()=:@]+", re.sub(r"\bcd\s+[^\s;|&<>()]+", " ", joined)))
+        if WHOLE_FOLDER.search(command):
+            used.add(".")
+        for word in sorted((words | used) - {""}):
+            if reason := self._sensitive(word, folders, inside=word in used):
+                return reason
+        return None
+
+    def _sensitive(self, path, folders, inside):
+        """Does this path name a secret or a file that runs later? inside: also look in folders."""
+        names = [Path(path)]
+        for folder in folders:
+            full = self._resolve(path, folder)
+            if full is None:
+                return "a path is not clear."
+            names.append(full)
+            if set(path) & set("*?["):
+                found = matches(path, folder)
+                names += found + [file.resolve() for file in found if file.is_symlink()]
+        for name in names:
+            if name.is_relative_to(self.folder):
+                name = name.relative_to(self.folder)  # the name of the project itself is no sign
+            if is_secret(name):
+                return f"it touches a file that can hold passwords or keys: {path}."
+            if runs_later(name):
+                return f"it touches a file that can run later or give orders: {path}."
+        if any(part.startswith(".") and set(part) & set("*?[") for part in Path(path).parts):
+            return f"the pattern {path} can match hidden files."
+        for name in names[1:] if inside else []:
+            try:
+                if name.is_dir() and holds_secrets(name):
+                    return f"the folder {path} holds secrets, or is too large to check."
+            except OSError:
+                return "a path is not clear."
+        return None
 
     def check(self, name, inputs):
         """Return the reasons to ask, and how to allow the action in advance."""
@@ -160,11 +289,8 @@ class Gate:
         full = self._resolve(path)
         if full is None or not full.is_relative_to(self.folder):
             return None  # already refused above
-        parts = [part.casefold() for part in full.relative_to(self.folder).parts]
-        if ".git" in parts:
-            return "Files in .git can make git run commands."
-        if parts == ["agents.md"]:
-            return "AGENTS.md gives orders to the agent in every later session."
+        if runs_later(full.relative_to(self.folder)) or runs_later(Path(path)):
+            return "Other programs can run this file later, or take orders from it."
         return None
 
     def _check_emptied(self, name, path, inputs):
@@ -263,6 +389,31 @@ def is_secret(path):
     return False
 
 
+def runs_later(path):
+    return any(fnmatch(p.casefold(), pattern) for p in path.parts for pattern in RUN_LATER)
+
+
+def matches(pattern, folder):
+    """The files that a pattern such as *.py means now."""
+    pattern = os.path.expanduser(pattern)
+    base = Path(pattern).anchor or folder
+    try:
+        return list(islice(Path(base).glob(pattern.lstrip("/")), MAX_FILES))
+    except (OSError, ValueError, NotImplementedError):
+        return []
+
+
+def holds_secrets(folder):
+    """True also when there are too many files to look at."""
+    count = 0
+    for _, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name not in SKIP_FOLDERS]
+        count += len(files) + len(folders)
+        if count > MAX_FILES or any(is_secret(Path(name)) for name in files + folders):
+            return True
+    return False
+
+
 def private(file, folder):
     """Files that find must not look into: secrets, and links that leave the folder."""
     real = file.resolve()
@@ -271,10 +422,11 @@ def private(file, folder):
     return is_secret(file.relative_to(folder)) or is_secret(real.relative_to(folder))
 
 
-def split_command(command):
-    """Split a bash command into simple commands: (words, does it have a pattern such as *).
+def split_command(command, strict=True):
+    r"""Split a bash command into simple commands: (words, does it have a pattern such as *).
 
-    Raise Unclear for everything that can hide another action, such as $(...) or > file.
+    Raise Unclear for everything that can hide another action, such as $(...) or > file. With
+    strict=False, raise it only for what can hide the name of a file, such as $ or \\.
     """
     parts, words, word, patterns, quote = [], [], None, False, ""
     i = 0
@@ -317,13 +469,15 @@ def split_command(command):
             end_command()
             i += len(match[0])
             continue
+        elif not strict and char in "&<>()":
+            end_command()
         elif char == "&":
             raise Unclear("It starts something in the background with &.")
         elif char in "<>":
             raise Unclear(f"It writes or reads a file with {char}.")
         elif char in "$`\\(){}" or (char == "#" and word is None):
             raise Unclear(f"It contains {char}, which can hide another action.")
-        elif char == "~" and (not word or word[-1] in "=:"):
+        elif strict and char == "~" and (not word or word[-1] in "=:"):
             raise Unclear("It contains ~, which means a home folder.")
         else:
             patterns = patterns or char in "*?["

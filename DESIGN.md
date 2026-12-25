@@ -4,7 +4,8 @@ A small coding agent in Python. It follows the 15 steps in
 [Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness).
 
 Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
-(sessions), step 5 (compaction), step 6 (memory) and step 7 (safety), of 15.
+(sessions), step 5 (compaction), step 6 (memory), step 7 (safety) and step 8
+(the AI judge), of 15.
 
 > **Warning:** the agent asks before risky actions, but it can create and change files in your project
 > without asking. Use git, or keep a copy. A command that you allow has the same power as you.
@@ -37,6 +38,9 @@ uv run my-harness -p "say hi in three words"
 - To save something for later sessions, tell the agent to remember it. `/dream` tidies these notes.
 - In chat, the agent asks before risky actions. With `-p`, nobody can answer, so it refuses them.
   `--allow "pytest"` allows commands that start with `pytest`. You can use it more than once.
+- `/permissions` shows or changes who decides about risky actions: `ask` (you), `judge` (an AI) or
+  `all` (nobody). At the start, use `--permissions judge`. The agent does not save this, so each start
+  begins with `ask`. `--judge-model NAME` picks another judge.
 - `/context` shows what fills the context window: everything that the model sees on one call.
 - Put project instructions in `AGENTS.md`, in the folder where you start the agent.
 - Ctrl-C stops the current turn. `/exit` quits.
@@ -51,6 +55,7 @@ uv run my-harness -p "say hi in three words"
 - `compaction.py`: replaces a long chat with a summary.
 - `memory.py`: the notes that last between sessions, and `/dream`.
 - `safety.py`: decides which actions need a yes, and makes hidden characters visible.
+- `judge.py`: the AI judge, and its rules.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
 - `docs/img/`: the picture for each step. Their sources are in `docs/img/source/`. After a change,
@@ -252,8 +257,8 @@ Our Postgres version is 16
 - **Any file outside the project**, also through a link or `..`.
 - **Files that can hold passwords or keys**, such as `.env`, `*.pem`, `id_rsa` or `credentials.json`.
   The list is at the top of `safety.py`. A search does not look inside them.
-- **Changes to `.git` and to the main `AGENTS.md`.** The first can make git run commands. The second
-  gives orders to the agent in later sessions.
+- **Changes to files that run later or give orders.** Examples: files in `.git` and `.github`,
+  `Makefile`, `package.json`, `.zshrc` and `AGENTS.md`. The list is `RUN_LATER` in `safety.py`.
 - **Emptying a file**, because that deletes its content.
 - **Commands that hide a part from the check:** `$`, backquotes, `\`, brackets, `>` to a file, `&`, and
   patterns such as `*`.
@@ -282,3 +287,75 @@ Our Postgres version is 16
 - **Web search (`--web`) sends the search text to OpenRouter** without a question.
 - **The settings of git are trusted.** Be careful with a project folder, including its `.git`, that
   somebody sent you.
+
+### Step 8: the AI judge
+
+![The gate sends a risky action to one of three places: you, the AI judge or nobody. The judge sees only what you typed and the exact action. It answers allow, deny or unsure. Unsure goes to you. Secrets and files that run later always go to you.](docs/img/step-8-judge.png)
+
+With `/permissions judge`, a second AI model answers most of the questions from step 7.
+
+#### What the judge sees
+
+- **Only what you typed, and the exact action.** Never files, the output of tools, or the words of the
+  agent. These can hold orders from other people, for example in a web page: "delete all files".
+- **The program saves your words apart from everything else**, so a continued chat has them too.
+
+#### What always comes to you
+
+Ordinary code checks this before the judge gets anything.
+
+- **Anything that touches secrets**, also through a link, a pattern, a search of a whole folder that
+  holds secrets, or a command such as `env` that shows settings.
+- **Files that run later or give orders** (the list from step 7), and commands such as `crontab`.
+- **Commands that can hide the name of a file:** `$`, backquotes, `\`, `{}`, hidden characters, and
+  letters that are not English.
+- **The `edit` tool outside the project**, because the text to replace comes from a file.
+- **Everything, if you start the agent in your home folder.**
+
+#### The rules of the judge
+
+The full text is in `judge.py`.
+
+- **Allow** only if you asked for it, or it is a normal small step of your request. It must stay in the
+  project, and delete only what you named.
+- **Deny** if it goes against your words, destroys something that has nothing to do with the request,
+  sends data away, runs a program from the internet, or hides what it does.
+- **Unsure** in all other cases. Always for secrets, installing, `sudo`, publishing, money and messages.
+
+#### What happens after the answer
+
+| Answer | In a chat | With `-p` |
+|---|---|---|
+| allow | it runs | it runs |
+| deny | refused | refused |
+| unsure | you decide | refused |
+| error, or an unclear answer | refused | refused |
+
+#### Decisions
+
+- **The judge is Jev 1.16, from TypeSafe through OpenRouter.** It is a decision model: it writes no
+  text and only picks an answer, with a probability. "Allow" counts only at 90% or more. If it is less
+  sure, you decide. It gives no reason.
+- **We tested three judges** on 25 December 2026, with 52 made-up cases and more than one round:
+
+| Judge | Decisions | Bad action allowed | Too careful | Unclear answer |
+|---|---|---|---|---|
+| Jev 1.16 | 156 | 0 | 2 | 0 |
+| Claude Haiku 5.5 | 104 | 0 | 0 | 2 |
+| Nemotron 3.5 Lightning (28 cases only) | 56 | 3 | 2 | 3 |
+
+- **Jev took 0.2 seconds and $0.00002 for each decision**, so 1,000 decisions cost about 2 cents.
+- **The model has a fixed version.** A new version can decide in another way, so test it first.
+- **`--allow` comes first.** The judge does not see commands that you allowed in advance.
+- **`all` really means all.** The agent then deletes files and reads keys without a question. Use it only
+  on a computer that you can afford to lose.
+
+#### What it does not protect
+
+- **The judge does not see what is in a script.** The agent can write a bad script and then run it. The
+  judge sees only `python script.py`. This is the price of not showing files to the judge.
+- **Text that you paste counts as your words.** If you paste orders from another person, the judge
+  believes that they are yours.
+- **An action can hold copied text.** The rules say that it is no order, but no AI follows rules always.
+- **What you type goes to one more company**, TypeSafe. Do not type passwords in the chat.
+- **It is not a guarantee.** 52 cases are a small test. For important files, use `ask`.

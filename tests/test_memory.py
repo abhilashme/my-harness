@@ -154,7 +154,7 @@ def test_dream_moves_facts_and_keeps_a_backup(capsys):
     agent, requests = recording_agent(
         *MERGE, reply(call("4", "set_summary", **summary)), reply(text("done"))
     )
-    cli.command(agent, "/dream", memory)
+    cli.command(agent, "/dream", memory, None)
     assert list(memory.notes()) == ["database"]
     note = memory.recall("database")
     assert note.startswith("summary: Postgres. Backups at 2:00")
@@ -172,7 +172,7 @@ def test_a_dream_that_stops_changes_nothing():
     before = memory.notes()
     agent, _ = recording_agent(*MERGE, KeyboardInterrupt())
     with pytest.raises(KeyboardInterrupt):
-        cli.command(agent, "/dream", memory)
+        cli.command(agent, "/dream", memory, None)
     assert memory.notes() == before and agent.notes == []
 
 
