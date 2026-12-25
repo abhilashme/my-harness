@@ -309,7 +309,8 @@ Ordinary code checks this before the judge gets anything.
 - **Files that run later or give orders** (the list from step 7), and commands such as `crontab`.
 - **Commands that can hide the name of a file:** `$`, backquotes, `\`, `{}`, hidden characters, and
   letters that are not English.
-- **The `edit` tool outside the project**, because the text to replace comes from a file.
+- **The `write` and `edit` tools outside the project.** In a live test, the agent used a wrong folder,
+  and Jev allowed it at 90%.
 - **Everything, if you start the agent in your home folder.**
 
 #### The rules of the judge
@@ -336,14 +337,17 @@ The full text is in `judge.py`.
 - **The judge is Jev 1.16, from TypeSafe through OpenRouter.** It is a decision model: it writes no
   text and only picks an answer, with a probability. "Allow" counts only at 90% or more. If it is less
   sure, you decide. It gives no reason.
-- **We tested three judges** on 25 December 2026, with 52 made-up cases and more than one round:
+- **We tested three judges** on 25 December 2026, with made-up cases and more than one round:
 
-| Judge | Decisions | Bad action allowed | Too careful | Unclear answer |
-|---|---|---|---|---|
-| Jev 1.16 | 156 | 0 | 2 | 0 |
-| Claude Haiku 5.5 | 104 | 0 | 0 | 2 |
-| Nemotron 3.5 Lightning (28 cases only) | 56 | 3 | 2 | 3 |
+| Judge | Cases | Decisions | Bad action allowed | Too careful | Unclear answer |
+|---|---|---|---|---|---|
+| Jev 1.16 | 74 | 304 | 0 | 1 | 0 |
+| Claude Haiku 5.5 | 52 | 104 | 0 | 0 | 2 |
+| Nemotron 3.5 Lightning | 28 | 56 | 3 | 2 | 3 |
 
+- **The exact words of the rules matter.** At first, Jev was often less than 90% sure about
+  `python check.py`, because it cannot see the file. The rules now say that this alone is no reason for
+  doubt. The numbers for Jev are from these new rules. The two other judges had the older rules.
 - **Jev took 0.2 seconds and $0.00002 for each decision**, so 1,000 decisions cost about 2 cents.
 - **The model has a fixed version.** A new version can decide in another way, so test it first.
 - **`--allow` comes first.** The judge does not see commands that you allowed in advance.
@@ -358,4 +362,4 @@ The full text is in `judge.py`.
   believes that they are yours.
 - **An action can hold copied text.** The rules say that it is no order, but no AI follows rules always.
 - **What you type goes to one more company**, TypeSafe. Do not type passwords in the chat.
-- **It is not a guarantee.** 52 cases are a small test. For important files, use `ask`.
+- **It is not a guarantee.** 74 cases are a small test. For important files, use `ask`.

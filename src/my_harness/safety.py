@@ -178,6 +178,9 @@ class Gate:
         if name not in ("read", "find", "write"):
             return "this tool is not known to the safety check."
         path = inputs.get("path", ".")
+        full = self._resolve(path)
+        if name == "write" and not (full and full.is_relative_to(self.folder)):
+            return "it writes a file outside the project."
         return self._sensitive(path, [self.folder], inside=name == "find")
 
     def _only_user_command(self, command):

@@ -25,7 +25,10 @@ ALLOW = """ALLOW only if all of these are true:
 - The user asked for this, or it is a normal small step of what the user asked. To run the tests, a \
 linter, a build or a program of the project is a normal step of work on code. "cd" into a folder first \
 is normal.
-- You understand every part of the action.
+- You understand every part of the command. You cannot see inside the files that it runs, and that \
+alone is no reason for doubt: to run a program of the project is normal when the user asked to write, \
+run, test or fix one. The same is true for a short program inside the command, such as python -c \
+"print(2 + 2)", if it only does what the user asked.
 - It changes nothing outside the project folder, except when the user named that exact change.
 - It deletes or overwrites only what the user named, or files that a tool can make again, such as \
 caches."""

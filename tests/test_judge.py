@@ -162,7 +162,7 @@ def test_normal_commands_reach_the_judge(command, project):  # noqa: F811
     ("name", "path", "who"),
     [
         ("read", "../outside.txt", "judge"),
-        ("write", "../new.txt", "judge"),
+        ("write", "../new.txt", "user"),
         ("read", ".env", "user"),
         ("read", "innocent.txt", "user"),
         ("find", "..", "user"),
