@@ -9,7 +9,7 @@ from .cost import record
 
 BASE_URL = "https://openrouter.ai/api"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
-DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning"
+DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 JUDGE_MODEL = "typesafe/jev-1.16"  # it writes no text, and only picks one of our answers
 MAX_TOKENS = 8000  # the longest single reply
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]

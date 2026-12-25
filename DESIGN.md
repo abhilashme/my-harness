@@ -74,8 +74,10 @@ uv run my-harness -p "say hi in three words"
 
 - **OpenRouter through Anthropic's message format.** The tutorial uses Anthropic's format, and
   OpenRouter accepts it. We can change the model without changing the loop.
-- **Default model: Nemotron 3.5 Lightning (paid).** It needs OpenRouter credits. On 24 December
-  2026 it cost $0.025 per million tokens sent and $0.10 per million received.
+- **Default model: Claude Haiku 5.5.** On 25 December 2026 it cost $0.10 per million tokens sent and
+  $0.50 per million received. It needs OpenRouter credits. Before that date, the default was Nemotron 3.5
+  Lightning. It costs less for small tasks, but it misunderstood more, and the effort setting did nothing.
+  So most live tests in this document used Nemotron. To go back, add `--model nvidia/nemotron-3.5-lightning`.
 - **Why not a free model:** all free models share a daily limit per account. It was 50 requests a
   day, and each model call is one request. One small bug fix took 12. To use the free version, add
   `--model nvidia/nemotron-3.5-lightning:free`.
