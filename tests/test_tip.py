@@ -51,8 +51,8 @@ def test_the_program_sees_a_wish_for_saved_chats(typed, wish):
 
 def test_chats_command(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
-    lines = iter(["/chats", "first task", "/chats", "/exit"])
+    lines = iter(["/sessions", "first task", "/sessions", "/exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
     run_cli(monkeypatch, [reply(text("ok"))])
     out = capsys.readouterr().out
-    assert "No saved chats" in out and "first task  (this chat)" in out and "my-harness -r" in out
+    assert "No saved chats" in out and "first task  (this chat)" in out

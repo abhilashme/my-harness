@@ -111,6 +111,21 @@ def chats_wish(text):
     return bool(re.fullmatch(whole, text, re.IGNORECASE) or re.search(part, text, re.IGNORECASE))
 
 
+REPORT = (
+    "[This line comes from the program. A script reads the result of the task below. If a part of the "
+    "task is not done, or you could not check that it works, end your answer with one line: "
+    "NOT FINISHED: and the reason. If all is done, do not write that line, and do not mention it.]"
+)
+
+
+def unfinished(answer):
+    """Return the reason if the model says that its work is not finished, or None."""
+    found = re.search(r"^[\s*_#>`-]*NOT FINISHED\b[\s*_`:.]*(.*)", answer, re.MULTILINE)
+    if not found:
+        return None
+    return found[1].strip(" *_`") or "the model says that the work is not finished"
+
+
 def tip(text, chat=True):
     """Return a line for the user and a line for the model, or None if the text is about other things."""
     wish = model_wish(text)
@@ -121,7 +136,7 @@ def tip(text, chat=True):
         want = "you to run as another model: you cannot switch, but the user can"
         how = f"they can {'type' if chat else 'start the program with'} {way}{where}"
     elif chats_wish(text):
-        way = "type: /chats" if chat else "run: my-harness -r"
+        way = "type: /sessions" if chat else "run: my-harness -r"
         shown = f"[To see your saved chats, {way}]"
         want = "their saved chats with you: you cannot see them, and they are not in the project's files"
         how = f"they can {way}"

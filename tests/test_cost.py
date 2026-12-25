@@ -150,7 +150,7 @@ def test_effort_and_cost_in_chat(monkeypatch, project, capsys):  # noqa: F811
     assert "extra_body" in sent[0] and "extra_body" not in sent[1]
     out, err = capsys.readouterr()
     assert "Not changed" in out and "Effort: high" in out and "2 calls" in out
-    assert "This session until now: $0.7500" in err
+    assert "Since the start: $0.7500" in err
 
 
 def test_the_judge_keeps_its_own_effort():

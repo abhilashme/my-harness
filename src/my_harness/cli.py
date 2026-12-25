@@ -11,11 +11,13 @@ except ImportError:  # Windows
 
 from .compaction import MIN_LIMIT
 from .context import (
+    REPORT,
     memory_news,
     news_after_resume,
     read_project_instructions,
     report,
     tip,
+    unfinished,
     write_instructions,
 )
 from .cost import describe as describe_cost
@@ -43,28 +45,41 @@ from .safety import MODES, Gate, Offer, clean, private, read_rule, visible
 from .sessions import Session, describe, saved_sessions
 from .skills import find_skills, list_skills
 from .subagent import Subagents
-from .tools import Tools
+from .tools import ToolError, Tools
 
-HELP = """/model [name]         change the model, for example /model haiku. Without a name: show a list
-/effort [level]       how long the model thinks: low, medium, high, xhigh, max or normal
-/cost                 show what this session cost until now
-/chats                list your saved chats in this folder
-/compact              replace the chat with a summary now
-/compact-at [tokens]  show or change the size at which that happens on its own
-/goal <text>          work alone until a check and a reviewer say done. Add --verify "pytest -q"
-/dream                tidy the memory: merge notes and drop old facts
-/allow [command]      do not ask again for commands that start like this, until you exit
-/permissions [mode]   who decides about risky actions: ask (you), judge (an AI) or all (nobody)
-/skills               list the skills of this project
-/mcp                  list the tools of MCP servers
-/context              show what fills the context window
-/help                 show this list
-/exit                 quit
-Ctrl-C         stop the current turn"""
+HELP = """Chats
+  /new                  start a new chat. The old one is saved
+  /sessions             list the saved chats of this folder, the newest first
+  /resume [number]      continue a saved chat, with its number from the list
+  /compact              replace the chat with a summary now
+  /compact-at [tokens]  show or change the size at which that happens on its own
+Model and cost
+  /model [name]         change the model, for example /model haiku. Without a name: show a list
+  /effort [level]       how long the model thinks: low, medium, high, xhigh, max or normal
+  /cost                 show the cost since you started the program
+  /context              show what fills the context window
+Work and safety
+  /goal <text>          work alone until a check and a reviewer say done. Add --verify "pytest -q"
+  /permissions [mode]   who decides about risky actions: ask (you), judge (an AI) or all (nobody)
+  /allow [command]      do not ask again for commands that start like this, until you exit
+Memory and tools
+  /dream                tidy the memory: merge notes and drop old facts
+  /skills               list the skills of this project
+  /mcp                  list the tools of MCP servers
+Leave
+  /help                 show this list
+  /exit                 quit
+  Ctrl-C                stop the current turn"""
+
+LISTED = 20  # chats in one list
+
+EXIT_CODES = """exit codes for -p and --goal: 0 the work is finished, 1 it is not, 2 wrong options,
+130 stopped with Ctrl-C"""
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="my-harness", description="A small coding agent.")
+    parser = argparse.ArgumentParser(prog="my-harness", description="A small coding agent.", epilog=EXIT_CODES
+    )
     work = parser.add_mutually_exclusive_group()
     work.add_argument("-p", metavar="TASK", help="run one task, print the answer and exit")
     work.add_argument(
@@ -120,18 +135,33 @@ def main():
     client = session = None
     model = args.model
 
+    refused = []  # actions that did not get a yes
+
     def finish(ok, answer=None, error=None):
-        """End a headless run with the answer and the cost."""
+        """End a headless run with the answer and the cost. Return the exit code."""
         paid = calls(client) if client else []
         if args.json:
             line = {"ok": ok, "answer": answer, "error": error, "model": model, "effort": args.effort}
             line["session"] = session.id if session else None
+            line["refused"] = len(refused)
             print(json.dumps({**line, **total(paid)}))
-            return
+            return 0 if ok else 1
         if answer is not None:
             print(clean(answer))
         if paid:
             show_notice(f"[cost of this run: {describe_cost(paid)}]")
+        if refused:
+            show_notice(f"[Actions that were refused: {len(refused)}. Check if the work is complete]")
+        if not ok and answer is not None:
+            show_notice(f"[Not finished{f': {error}' if error else ''}]")
+        return 0 if ok else 1
+
+    def guard(call):
+        try:
+            gate(call)
+        except ToolError:
+            refused.append(call["name"])
+            raise
 
     try:
         somebody_there = not headless and sys.stdin.isatty()
@@ -155,19 +185,13 @@ def main():
         )
         tools = Tools(private=private)
         question = Question(read_answer if somebody_there else None, show_text, heard)
-        agents_md = read_project_instructions(".")
         memory = Memory(".")
-        index = memory.index()
-        skills = list_skills(find_skills(".", show_notice), show_notice)
         old = find_session(args)
         servers.start(lambda name, config: may_start(name, config, gate, somebody_there))
         model = args.model or (old.model if old else DEFAULT_MODEL)
         if args.effort:
             set_effort(client, model, args.effort)
-        instructions = write_instructions(".", model, agents_md, index, skills)
-        session = old or Session.new(".", model, instructions, agents_md, index)
-        if not old:
-            session.about["skills"] = skills
+        session = old or new_session(model, memory)
         client.log_call = session.log_call
         agent = Agent(
             client,
@@ -180,23 +204,16 @@ def main():
             session,
             args.compact_at,
             show_notice,
-            gate,
+            guard,
             alone=not somebody_there,
         )
+        if args.p is not None and args.max_turns:
+            agent.max_turns = args.max_turns
         judge_model = args.judge_model or JUDGE_MODEL
         gate.judge = lambda action: judge(client, judge_model, agent.typed, action)
         if old:
-            about = old.about
-            news = news_after_resume(
-                about.get("agents_md", ""),
-                agents_md,
-                about.get("memory", ""),
-                index,
-                about.get("skills", ""),
-                skills,
-            )
-            agent.resume(news)
-            print(f"Continuing: {old.about.get('title', '')[:60]}", file=sys.stderr)
+            agent.resume(news_for(old, memory))
+            print(f"Continuing: {title(old)}", file=sys.stderr)
 
         def reach(goal, options):
             """Work on a goal. Nobody waits at the screen, so nothing may ask."""
@@ -215,14 +232,20 @@ def main():
 
         if args.goal is not None:
             report = reach(args.goal, args)
-            finish(report.done, report.text)
-            sys.exit(0 if report.done else 1)
+            sys.exit(finish(report.done, report.text))
         if args.p is None:
-            lists = {"/skills": skills or "No skills in this project.", "/mcp": servers.report()}
-            chat(agent, memory, gate, reach, lists)
+            chat(agent, memory, gate, reach, servers)
         else:
             memory.heard.append(args.p)
-            finish(True, run_typed(agent, args.p, chat=False))
+            agent.notes.append(REPORT)
+            answer = run_typed(agent, args.p, chat=False)
+            problem = unfinished(answer)
+            if agent.cut_off:
+                problem = "the last answer hit the length limit"
+            if not answer.strip():
+                problem = "the model gave an empty answer"
+            if finish(not problem, answer, problem):
+                sys.exit(1)
     except HarnessError as error:
         if headless:
             finish(False, error=str(error))
@@ -261,6 +284,36 @@ def may_start(name, config, gate, somebody_there):
     return bool(answer)
 
 
+def read_skills():
+    return list_skills(find_skills(".", show_notice), show_notice)
+
+
+def new_session(model, memory):
+    """Start an empty chat, with the project's instructions, skills and memory of now."""
+    agents_md, index, skills = read_project_instructions("."), memory.index(), read_skills()
+    instructions = write_instructions(".", model, agents_md, index, skills)
+    session = Session.new(".", model, instructions, agents_md, index)
+    session.about["skills"] = skills
+    return session
+
+
+def news_for(old, memory):
+    """What changed since this chat started."""
+    about = old.about
+    return news_after_resume(
+        about.get("agents_md", ""),
+        read_project_instructions("."),
+        about.get("memory", ""),
+        memory.index(),
+        about.get("skills", ""),
+        read_skills(),
+    )
+
+
+def title(session):
+    return visible(" ".join(session.about.get("title", "").split())[:60])
+
+
 def find_session(args):
     """Return the saved chat that the user wants, or None for a new chat."""
     if not args.c and args.r is None:
@@ -277,15 +330,20 @@ def find_session(args):
         return Session.load(matches[0])
     if args.p is not None or args.goal is not None:
         raise HarnessError("With -p or --goal, use -c, or give -r the ID of a chat.")
-    for number, file in enumerate(files[:20], 1):
-        print(f"{number:>3}  {describe(file)}")
+    print_sessions(files[:LISTED])
     try:
         choice = input("Number of the chat to continue: ").strip()
     except EOFError:
         choice = ""
-    if not choice.isdecimal() or not 1 <= int(choice) <= len(files[:20]):
+    if not choice.isdecimal() or not 1 <= int(choice) <= len(files[:LISTED]):
         raise HarnessError("That is not a number from the list. Nothing was opened.")
     return Session.load(files[int(choice) - 1])
+
+
+def print_sessions(files, current=None):
+    for number, file in enumerate(files, 1):
+        here = "  (this chat)" if file == current else ""
+        print(f"{number:>3}  {visible(describe(file))}{here}")
 
 
 def show_call(call, who=""):
@@ -357,7 +415,8 @@ def show_notice(text):
     print(f"   {text}", file=sys.stderr, flush=True)
 
 
-def chat(agent, memory, gate, reach, lists):
+def chat(agent, memory, gate, reach, servers):
+    chats = Chats(agent, memory)
     print(f"Model: {agent.model}. Type /help for commands.")
     print(f"Folder: {visible(str(gate.folder))}. The agent works and searches here.")
     print(f"Permissions: {gate.mode} ({MODES[gate.mode]}). To change this, type /permissions.")
@@ -378,8 +437,12 @@ def chat(agent, memory, gate, reach, lists):
         try:
             if line == "/goal" or line.startswith("/goal "):
                 start_goal(line[5:], reach)
-            elif line in lists:
-                print(lists[line])
+            elif chats.run(line):
+                pass
+            elif line == "/skills":
+                print(read_skills() or "No skills in this project.")
+            elif line == "/mcp":
+                print(servers.report())
             elif line.startswith("--"):
                 name = line.split()[0]
                 print(f"{name} works only when you start the program. In a chat, use / and not --.")
@@ -397,7 +460,7 @@ def chat(agent, memory, gate, reach, lists):
         except HarnessError as error:
             print(error)
         if paid := calls(agent.client)[before:]:
-            now = f"This session until now: {dollars(spent(agent.client))}"
+            now = f"Since the start: {dollars(spent(agent.client))}"
             show_notice(f"[cost: {describe_cost(paid)}. {now}]")
     if agent.messages:
         print("Chat saved. To continue it, run: my-harness -c")
@@ -444,16 +507,74 @@ def change_effort(agent, value):
     print(f"Effort: {now or 'normal (the model decides)'}")
 
 
-def show_chats(agent):
-    files = saved_sessions(".")
-    if not files:
-        print("No saved chats in this folder yet.")
-        return
-    print("Your saved chats in this folder, the newest first:")
-    for number, file in enumerate(files[:20], 1):
-        here = "  (this chat)" if agent.session and file == agent.session.path else ""
-        print(f"{number:>3}  {visible(describe(file))}{here}")
-    print("To open one, type /exit. Then run: my-harness -r")
+class Chats:
+    """The commands that change from one chat to another."""
+
+    def __init__(self, agent, memory):
+        self.agent, self.memory = agent, memory
+        self.listed = []  # what the user saw last, so that its numbers stay right
+
+    def run(self, line):
+        """Run the command if it is one of ours. Return True if it was."""
+        name, _, value = line.partition(" ")
+        value = value.strip()
+        if name == "/new":
+            self.new()
+        elif name in ("/sessions", "/chats"):
+            self.show(everything=value == "all")
+        elif name == "/resume":
+            self.resume(value)
+        else:
+            return False
+        return True
+
+    def _open(self, session):
+        self.agent.open(session)
+        self.agent.client.log_call = session.log_call
+        self.memory.heard.clear()  # a quote for the memory must come from this chat
+
+    def new(self):
+        saved = bool(self.agent.messages)
+        self._open(new_session(self.agent.model, self.memory))
+        print("New chat." + (" The old one is saved. To see it, type /sessions" if saved else ""))
+
+    def show(self, everything=False):
+        files = saved_sessions(".")
+        self.listed = files if everything else files[:LISTED]
+        if not files:
+            print("No saved chats in this folder yet.")
+            return False
+        print("Saved chats in this folder, the newest first:")
+        print_sessions(self.listed, self.agent.session.path)
+        if len(files) > len(self.listed):
+            print(f"{len(files) - len(self.listed)} older ones: type /sessions all")
+        return True
+
+    def resume(self, value):
+        if not value:
+            if not self.show():
+                return
+            value = read_line("Type a number, or press Enter to stay here: ")
+            if not value:
+                return
+        file = self._find(value)
+        if not file:
+            print(f"There is no chat '{visible(value)}'. To see the list, type /sessions")
+        elif file == self.agent.session.path:
+            print("You are in this chat already.")
+        else:
+            old = Session.load(file)  # a damaged file raises an error here, before anything changes
+            news = news_for(old, self.memory)
+            self._open(old)
+            self.agent.resume(news)
+            print(f"Continuing: {title(old)}\nModel: {self.agent.model}")
+
+    def _find(self, value):
+        files = self.listed or saved_sessions(".")[:LISTED]
+        if value.isdecimal() and 1 <= int(value) <= len(files):
+            return files[int(value) - 1]
+        matches = [file for file in saved_sessions(".") if file.stem.startswith(value)]
+        return matches[0] if len(matches) == 1 else None
 
 
 def show_cost(client):
@@ -462,7 +583,7 @@ def show_cost(client):
     for who, model in dict.fromkeys((call["by"], call["model"]) for call in paid):
         some = [call for call in paid if (call["by"], call["model"]) == (who, model)]
         print(f"{who:<9}{model}, {len(some)} call{'' if len(some) == 1 else 's'}: {describe_cost(some)}")
-    print(f"This session: {describe_cost(paid)}")
+    print(f"Since the start: {describe_cost(paid)}")
 
 
 def model_at_start(client, text):
@@ -509,14 +630,19 @@ def change_model(agent, text):
         set_effort(client, model, client.effort)
 
 
-def pick(names):
-    """Let the user pick a number. Everything else means no."""
+def read_line(prompt):
+    """Read one line. Ctrl-C and Ctrl-D count as an empty line."""
     forget_typed_keys()
     try:
-        answer = input("Type a number, or press Enter to change nothing: ").strip()
+        return input(prompt).strip()
     except (EOFError, KeyboardInterrupt):
         print()
-        return None
+        return ""
+
+
+def pick(names):
+    """Let the user pick a number. Everything else means no."""
+    answer = read_line("Type a number, or press Enter to change nothing: ")
     if answer.isdecimal() and 1 <= int(answer) <= len(names):
         return names[int(answer) - 1]
     return None
@@ -591,8 +717,6 @@ def command(agent, line, memory, gate):
     name, _, value = line.partition(" ")
     if name == "/model":
         change_model(agent, value.strip())
-    elif name == "/chats":
-        show_chats(agent)
     elif name == "/effort":
         change_effort(agent, value.strip().lower())
     elif name == "/cost":

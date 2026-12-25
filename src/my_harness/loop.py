@@ -9,7 +9,7 @@ from .question import PLAIN_QUESTION, asks
 from .tools import ToolError, check_inputs
 
 SHORT_ANSWER = 600  # characters
-MAX_TRIPS = 50  # stops a model that never finishes
+MAX_TURNS = 50  # answers of the model for one task. Stops a model that never finishes
 ROOM_TO_WORK = 5  # replies between two summaries in one turn, if the window allows it
 
 
@@ -29,8 +29,11 @@ class Agent:
         gate=lambda call: None,
         alone=False,
         role="agent",
+        max_turns=MAX_TURNS,
     ):
         self.client = client
+        self.max_turns = max_turns
+        self.cut_off = False  # did the last answer hit the length limit?
         self.role = role  # who pays, for the log of the costs
         self.model = model
         self.worked_model = None  # the last model that answered
@@ -56,6 +59,16 @@ class Agent:
         self.used = 0  # tokens in the context window after the last reply
         self.tokens_per_character = 0.25  # a guess, until a reply gives the real rate
         self.measured_model = None  # the model that gave that rate
+
+    def open(self, session):
+        """Take another chat. Its messages come with resume()."""
+        self.session = session
+        self.instructions = session.about["instructions"]
+        self.model = self.told_model = session.model
+        self.messages, self.typed, self.notes = [], [], []
+        self.used = self.wait_until = 0
+        self.summarized = False
+        self.measured_model = None
 
     def resume(self, news):
         """Continue the chat that the session holds."""
@@ -207,7 +220,7 @@ class Agent:
     def _loop(self, task):
         used = set()  # the tools that ran for this task
         reminded = not self.alone
-        for _ in range(MAX_TRIPS):
+        for _ in range(self.max_turns):
             # Every tool call has its result here, so a summary cannot separate them.
             if self._too_long():
                 self.summarized = self.compact(task) or self.summarized
@@ -221,7 +234,7 @@ class Agent:
             blocks = [block.to_dict() for block in reply.content]
             self._add("assistant", blocks)
 
-            cut_off = reply.stop_reason == "max_tokens"
+            cut_off = self.cut_off = reply.stop_reason == "max_tokens"
             calls = [block for block in blocks if block["type"] == "tool_use"]
             if reply.stop_reason == "pause_turn":
                 continue  # the provider is still working on a web search
@@ -244,7 +257,8 @@ class Agent:
                 for call in calls[len(results) :]:
                     results.append(result(call, "The user stopped this call.", failed=True))
                 self._add("user", results)
-        raise Unfinished(f"Stopped after {MAX_TRIPS} trips without a final answer.")
+        limit = f"{self.max_turns} turn{'' if self.max_turns == 1 else 's'}"
+        raise Unfinished(f"Stopped at the limit of {limit}, before the work was finished.")
 
     def _count(self, usage):
         self.worked_model = self.model

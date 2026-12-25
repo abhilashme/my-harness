@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.two{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:34px}
+.col{border-radius:16px;padding:30px 34px}
+.a{background:#ffe7ae}.b{background:#d7f0e6}
+.col h2{margin:0 0 4px;font-size:34px}.col>p{margin:0 0 20px}
+.row{background:#fff;border-radius:12px;padding:15px 20px;margin-top:12px;display:grid;grid-template-columns:180px 1fr;align-items:center}
+.cmd{color:#a4531d}
+.run{padding:18px 22px;font-size:22px;color:#fff}
+.end{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.end>div{background:#fff;border-radius:12px;padding:16px 20px}
+.num{font-size:58px;font-weight:700;line-height:1.1}
+.ok{color:#2c7a63}.no{color:#c2553a}
+</style>
+<h1>One agent, two ways to use it</h1>
+<div class="sub">You talk with it, or a script starts it while you do something else.</div>
+<div class="two">
+ <div class="col a"><h2>Chat</h2><p>You are there. It can ask you.</p>
+  <div class="row"><span class="cmd">/new</span><span>an empty page</span></div>
+  <div class="row"><span class="cmd">/sessions</span><span>the list of your old chats</span></div>
+  <div class="row"><span class="cmd">/resume 2</span><span>back to chat 2 of the list</span></div>
+  <div class="row"><span class="cmd">/exit</span><span>leave. The chat is saved</span></div>
+ </div>
+ <div class="col b"><h2>Headless</h2><p>Nobody is there. It ends with a number.</p>
+  <div class="dark cmd run">my-harness -p "Fix the bug"</div>
+  <div class="end"><div><div class="num ok">0</div><strong>Finished</strong><br>The script goes on.</div><div><div class="num no">1</div><strong>Not finished</strong><br>A limit, an error, or a part is missing.</div></div>
+ </div>
+</div>

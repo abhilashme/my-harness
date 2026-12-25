@@ -247,7 +247,7 @@ def add_options(parser):
         "--verify", metavar="COMMAND", help='for --goal: your check, for example "pytest -q"'
     )
     parser.add_argument(
-        "--max-turns", type=turns, metavar="N", help=f"for goals: default {MAX_TURNS}"
+        "--max-turns", type=turns, metavar="N", help=f"stop after so many turns. Default: {MAX_TURNS} for --goal, 50 for -p"
     )
     parser.add_argument(
         "--max-cost", type=dollars, metavar="DOLLARS", help=f"for goals: default {MAX_COST}"

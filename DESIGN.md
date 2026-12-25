@@ -1,57 +1,15 @@
 # Design
 
-A small coding agent in Python. It follows the 15 steps in
-[Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness).
+Why this agent is built as it is, step by step. To install and use it, read the [README](README.md).
 
-Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
-(sessions), step 5 (compaction), step 6 (memory), step 7 (safety), step 8
-(the AI judge), step 9 (search), step 10 (questions),
-step 11 (subagents) and step 12 (goal mode), of 15.
-
-> **Warning:** the agent asks before risky actions, but it can create and change files in your project
-> without asking. Use git, or keep a copy. A command that you allow has the same power as you.
-
-## Run it
-
-You need [uv](https://docs.astral.sh/uv/) and a key from [OpenRouter](https://openrouter.ai/keys).
-
-```bash
-read -rs OPENROUTER_API_KEY && export OPENROUTER_API_KEY
-```
-
-Paste the key and press Enter. It lasts until you close the terminal.
-
-```bash
-uv run my-harness
-```
-
-```bash
-uv run my-harness -p "say hi in three words"
-```
-
-- `--model NAME` picks the model at the start. `/model NAME` changes it in chat.
-- `--web` allows web search. OpenRouter charges for each search, even with a free model.
-- `-c` continues the last chat in this folder. `-r` shows a list of older chats. `-r ID` opens one.
-- `/compact` replaces the chat with a summary now.
-- `/compact-at TOKENS` sets the size at which this happens on its own. The smallest value is 2,000.
-  `/compact-at normal` goes back to the normal limit. At the start, use `--compact-at TOKENS`. The
-  agent does not save this number, so it lasts until you close the agent.
-- To save something for later sessions, tell the agent to remember it. `/dream` tidies these notes.
-- An AI judge decides about risky actions. If it is not sure, the agent asks you. With `-p`, nobody
-  can answer, so the agent then refuses.
-  `--allow "pytest"` allows commands that start with `pytest`. You can use it more than once.
-- `/permissions` shows or changes who decides about risky actions: `ask` (you), `judge` (an AI) or
-  `all` (nobody). At the start, use `--permissions ask`. The agent does not save this, so each start
-  begins with `judge`. `--judge-model NAME` picks another judge.
-- `/context` shows what fills the context window: everything that the model sees on one call.
-- Put project instructions in `AGENTS.md`, in the folder where you start the agent.
-- Ctrl-C stops the current turn. `/exit` quits.
-- `uv run pytest -q` runs the tests. They use a fake model, so they need no key.
+It follows the 15 steps in
+[Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness) by Paweł Huryn.
+All 15 are done.
 
 ## Files
 
 - `loop.py`: the loop. Start here.
-- `tools.py`: the five tools, and the manuals that the model reads.
+- `tools.py`: the tools for files and commands, and the manuals that the model reads.
 - `context.py`: the instructions that the model sees, and the `/context` report.
 - `sessions.py`: saves each chat and opens it again.
 - `compaction.py`: replaces a long chat with a summary.
@@ -62,7 +20,11 @@ uv run my-harness -p "say hi in three words"
 - `goal.py`: goal mode, for work without you.
 - `judge.py`: the AI judge, and its rules.
 - `provider.py`: the call to the model, and clear messages when it fails.
-- `cli.py`: the terminal.
+- `skills.py`: finds the skills of the project.
+- `mcp.py`: starts MCP servers and offers their tools.
+- `cost.py`: the price list, and the sum of all calls.
+- `models.py`: finds a model by a part of its name.
+- `cli.py`: the terminal: the options, the chat commands and the exit codes.
 - `docs/img/`: the picture for each step. Their sources are in `docs/img/source/`. After a change,
   run `node render.js` there. It needs Node.js and Playwright, a tool that controls a browser.
 
@@ -643,11 +605,11 @@ A user typed `/model nemo`. The program accepted it without a check, so each mes
 - `openrouter/auto` lets OpenRouter choose a model for each task. We do not use it as the default: the price is
   not known before. Three times "say hi" cost between $0.00002 and $0.0003.
 
-#### Later addition: `/chats`
+#### Later addition: a list of the saved chats
 
 A user asked for the chats, and the agent listed text files of the project. The saved chats are in the home
-folder, so the model cannot see them, and no chat command showed them. Now `/chats` lists them, and the
-program names this command when you ask for old chats in normal words. To open one, use `my-harness -r`.
+folder, so the model cannot see them, and no chat command showed them. Now `/sessions` (first named `/chats`) lists them, and the
+program names this command when you ask for old chats in normal words. To open one, use `/resume`.
 
 #### Later addition: a model can invent files
 
@@ -659,3 +621,33 @@ switched to Claude Haiku in the same chat, and Haiku saw that no search had foun
 - **The program now warns you when you take a model that we did not test.** It cannot see if an answer is
   true. The lines with `->` show what the model really did: a list of files without such a line is a guess.
 - **`exit` and `quit` work without the slash.** Before, they went to the model, which cannot close the program.
+
+### Step 15: finish both modes
+
+![In a chat, /new starts an empty chat, /sessions lists the saved ones and /resume goes back to one. A headless run ends with an exit code: 0 for finished, 1 for not finished.](docs/img/step-15-modes.png)
+
+#### Chats
+
+- **`/new`** starts an empty chat with the same model. It reads `AGENTS.md`, the skills and the memory again.
+- **`/sessions`** lists the chats of this folder, the newest first, with their first prompt as the title.
+  It shows 20. `/sessions all` shows every one.
+- **`/resume 2`** opens chat 2 of the list that you saw last. The chat gets its own model back, and the
+  agent hears what changed in the project since then. A damaged chat does not open, and you stay in the
+  current one.
+- **A chat never sees another chat.** The messages, your typed words (for the judge) and the log all change
+  together.
+- **Commands that you allowed stay allowed until you exit**, also in another chat.
+
+#### Exit codes
+
+- **0** finished, **1** not finished, **2** wrong options, **130** stopped with Ctrl-C.
+- **Code 1 has many reasons:** a limit, an error, an empty answer, an answer that was cut off, a goal that was
+  not reached, or work that the model could not finish.
+- **`--max-turns` now also works with `-p`.** One turn is one answer of the model. In goal mode, one turn is
+  one round of work.
+- **What our test found:** the agent could not delete a file, because nobody could say yes. It said so in its
+  answer, but the exit code was 0. A script does not read the answer. Now the program asks the model to end
+  with the line `NOT FINISHED: reason` if a part is missing, and turns this line into code 1. In 18 runs
+  with Claude Haiku, all codes were right: 6 unfinished, 12 finished.
+- **What it does not solve:** with `-p`, the model judges its own work, so code 0 is not a proof. `--goal` with
+  `--verify` is stronger. `--json` also shows how many actions were `refused`.
