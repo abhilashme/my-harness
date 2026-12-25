@@ -24,7 +24,7 @@ def gate_with(verdict, user=None):
             raise verdict
         return verdict, "because"
 
-    def ask_user(action, reasons):
+    def ask_user(action, reasons, offers=()):
         asked.append(("user", reasons))
         return user
 

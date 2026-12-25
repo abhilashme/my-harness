@@ -274,7 +274,7 @@ def test_hidden_tricks_become_visible():
 def ask_with(answer):
     seen = []
 
-    def ask(action, why):
+    def ask(action, why, offers=()):
         seen.append(action)
         return answer
 

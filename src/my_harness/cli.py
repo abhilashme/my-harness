@@ -23,7 +23,7 @@ from .loop import Agent
 from .memory import Memory, dream
 from .provider import DEFAULT_MODEL, JUDGE_MODEL, WEB_SEARCH, HarnessError, connect
 from .question import Question
-from .safety import MODES, Gate, clean, private, visible
+from .safety import MODES, Gate, Offer, clean, private, read_rule, visible
 from .sessions import Session, describe, saved_sessions
 from .subagent import Subagents
 from .tools import Tools
@@ -33,6 +33,7 @@ HELP = """/model [name]         show or change the model
 /compact-at [tokens]  show or change the size at which that happens on its own
 /goal <text>          work alone until a check and a reviewer say done. Add --verify "pytest -q"
 /dream                tidy the memory: merge notes and drop old facts
+/allow [command]      do not ask again for commands that start like this, until you exit
 /permissions [mode]   who decides about risky actions: ask (you), judge (an AI) or all (nobody)
 /context              show what fills the context window
 /help                 show this list
@@ -220,21 +221,29 @@ def forget_typed_keys():
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
 
 
-def ask_user(action, reasons):
-    """Show the exact action and wait for yes or no."""
+def ask_user(action, reasons, offers=()):
+    """Show the exact action. Return True, False, or the offer that the user takes."""
     print(f"\nThe agent asks for permission. {action}\n", file=sys.stderr)
     for reason in reasons:
         print(f"Why I ask: {visible(reason)}", file=sys.stderr)
+    choices = [("Yes, only this time", True)]
+    choices += [(f"Yes, and do not ask again until I exit: {offer.text}", offer) for offer in offers]
+    choices += [("No", False)]
+    print("\nAllow this?", file=sys.stderr)
+    for number, (label, _) in enumerate(choices, 1):
+        print(f"  {number}. {label}", file=sys.stderr)
     forget_typed_keys()
     while True:
         try:
-            answer = input("Allow this? (yes/no) ").strip().lower()
+            answer = input(f"Type a number from 1 to {len(choices)}, or yes or no: ").strip().lower()
         except EOFError:
             return False
         if answer in ("y", "yes"):
             return True
         if answer in ("n", "no"):
             return False
+        if answer.isdecimal() and 1 <= int(answer) <= len(choices):
+            return choices[int(answer) - 1][1]
 
 
 def show_usage(tokens, who=""):
@@ -331,6 +340,25 @@ def set_permissions(gate, value):
         )
 
 
+def allow(gate, value):
+    if value == "clear":
+        gate.forget()
+    elif value:
+        try:
+            gate.remember(Offer(value, (tuple(read_rule(value)),)))
+        except HarnessError as error:
+            print(str(error).replace("--allow", "/allow"))
+    allowed = [f"commands that start with: {visible(' '.join(start))}" for start in gate.starts]
+    allowed += [f"exactly: {visible(command)}" for command in sorted(gate.commands)]
+    print("Allowed until you exit:" if allowed else "Nothing extra is allowed in this session.")
+    for line in allowed:
+        print(f"  {line}")
+    if allowed:
+        print("Secret files and files outside the project still need a yes. To undo: /allow clear")
+    else:
+        print("To allow commands, type for example: /allow python3")
+
+
 def command(agent, line, memory, gate):
     name, _, value = line.partition(" ")
     if name == "/model":
@@ -345,6 +373,8 @@ def command(agent, line, memory, gate):
         set_limit(agent, value.strip())
     elif name == "/dream":
         tidy(agent, memory)
+    elif name == "/allow":
+        allow(gate, value.strip())
     elif name == "/permissions":
         set_permissions(gate, value.strip().lower())
     elif name == "/context":

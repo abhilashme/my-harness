@@ -293,6 +293,18 @@ Our Postgres version is 16
 - **The settings of git are trusted.** Be careful with a project folder, including its `.git`, that
   somebody sent you.
 
+**Later addition: do not ask again.** The question used to know only yes and no, so the same kind of
+command came back again and again. Now you can also answer:
+
+- **"All commands that start with ..."**, for example `python3`. It lasts until you exit.
+- **"Exactly this command"**, for a command that is too risky for the first answer, such as `rm a.txt`.
+- In a chat, `/allow python3` does the same before the agent needs it. `/allow` shows the list and
+  `/allow clear` empties it. To allow a command at each start, use `--allow`.
+
+This is no yes for everything. The program still checks the rest of the command. It asks again if the
+command names a secret file, a place outside the project, or a file that runs later. But if you allow
+`python3`, the agent can run any Python code that it writes, and the check cannot see inside that code.
+
 ### Step 8: the AI judge
 
 ![The gate sends a risky action to one of three places: you, the AI judge or nobody. The judge sees only what you typed and the exact action. It answers allow, deny or unsure. Unsure goes to you. Secrets and files that run later always go to you.](docs/img/step-8-judge.png)

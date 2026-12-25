@@ -12,6 +12,7 @@ import unicodedata
 from fnmatch import fnmatch
 from itertools import islice
 from pathlib import Path
+from typing import NamedTuple
 
 from .provider import HarnessError
 from .tools import SKIP_FOLDERS, ToolError
@@ -95,6 +96,31 @@ USE_FIND = " To search or count in the project, use the find tool with text. It 
 NO_FILES = {"remember", "recall", "forget", "ask", "subagent"}
 
 
+# "All commands that start with rm" is too much to allow with one key. For these, the user can allow
+# only the exact command. A user who really wants it can type /allow rm.
+TOO_BROAD = set(
+    "rm rmdir mv cp dd ln tee truncate shred sudo su doas bash sh zsh fish dash ksh eval exec source "
+    ". env xargs parallel nohup nice time timeout watch command builtin find sed awk curl wget ssh scp "
+    "sftp rsync nc telnet ftp kill killall pkill chmod chown chgrp crontab at launchctl osascript open "
+    "security defaults diskutil systemctl docker podman kubectl terraform aws gcloud az gh brew apt "
+    "apt-get".split()
+)
+RISKY_PARTS = set(
+    "push reset clean checkout restore switch rebase filter-branch stash rm publish deploy login "
+    "logout unpublish config remote".split()
+)
+FILES_FOLLOW = {"mkdir", "touch", "pytest", "python", "python3", "node", "ruby"}  # no subcommands
+RUNNERS = {("uv", "run"), ("npm", "run"), ("pnpm", "run"), ("yarn", "run"), ("poetry", "run")}
+
+
+class Offer(NamedTuple):
+    """Something that the user can allow until the program ends."""
+
+    text: str
+    starts: tuple = ()  # commands that start with these words
+    exact: str = ""  # or only this command
+
+
 class Unclear(Exception):
     """A command that we cannot check part by part."""
 
@@ -109,6 +135,7 @@ class Gate:
         # In the home folder, "inside the project" would mean all of your files.
         self.too_wide = Path.home().resolve().is_relative_to(self.folder)
         self.allowed = [read_rule(rule) for rule in allow]
+        self.starts, self.commands = [], set()  # what the user allowed for this session
         self.approve(None)
         self.ask = ask  # shows the action to the user and returns True for yes. None: nobody there
         self.tell = tell  # shows a refusal, or what the judge said
@@ -134,7 +161,10 @@ class Gate:
         elif self.ask:
             reasons.append("The AI judge is off. To turn it on, type /permissions judge.")
         if self.ask:
-            if self.ask(self.describe(name, inputs), reasons):
+            answer = self.ask(self.describe(name, inputs), reasons, self.offers(name, inputs))
+            if isinstance(answer, Offer):
+                self.remember(answer)
+            if answer:
                 return
             raise ToolError(
                 "The user said no. Do not try to do the same thing in another way. Tell the user "
@@ -153,6 +183,43 @@ class Gate:
             f"{how} Do not try to do the same thing in another way. Finish what you can, then "
             f"tell the user what is not done and how to allow it.{hint}"
         )
+
+    # What the user allowed for this session
+
+    def remember(self, offer):
+        self.starts += [start for start in offer.starts if start not in self.starts]
+        if offer.exact:
+            self.commands.add(offer.exact)
+
+    def forget(self):
+        self.starts, self.commands = [], set()
+
+    def offers(self, name, inputs):
+        """What the user can allow with one answer, so that this question does not come again."""
+        if name != "bash" or not self._harmless_names(inputs["command"]):
+            return []
+        command, found = inputs["command"].strip(), []
+        try:
+            parts, folders = split_command(command), [self.folder]
+            asked = [w for w, patterns in parts if self._check_words(w, patterns, folders)]
+        except Unclear:
+            asked = []
+        starts = tuple(dict.fromkeys(start_of(words) for words in asked))
+        if starts and all(starts):
+            before = list(self.starts)
+            self.starts += starts
+            if not self._check_command(command)[0]:  # does it really answer this question?
+                names = " or ".join(visible(shlex.join(start)) for start in starts)
+                found.append(Offer(f"all commands that start with: {names}", starts))
+            self.starts = before
+        return [*found, Offer("exactly this command", exact=command)]
+
+    def _harmless_names(self, command):
+        """May the user allow this for longer? Not if it names a secret or a file that runs later."""
+        if self.too_wide or strange_letters(command) or SPECIAL.search(command):
+            return False
+        words, used, folders = self._names(command)
+        return not any(self._sensitive(word, folders, inside=False) for word in words | used)
 
     def _ask_judge(self, name, inputs):
         """Return "allow" or "unsure" with the reason. Raise ToolError for deny and for errors."""
@@ -199,6 +266,14 @@ class Gate:
             return f"{error} So it can hide the name of a file."
         if SPECIAL.search(command):
             return "it can show secrets, or set up something that runs later."
+        words, used, folders = self._names(command)
+        for word in sorted(words | used):
+            if reason := self._sensitive(word, folders, inside=word in used):
+                return reason
+        return None
+
+    def _names(self, command):
+        """All words that can name a file, those that can mean a whole folder, and the folders."""
         # Look for names of files everywhere, also inside quotes: python -c "open('.env')".
         joined = re.sub(r"['\"]", "", command)
         words = {w for text in (joined, command) for w in re.split(r"[\s;|&<>()'\",=:@]+", text)}
@@ -211,10 +286,7 @@ class Gate:
         used = set(re.split(r"[\s;|&<>()=:@]+", re.sub(r"\bcd\s+[^\s;|&<>()]+", " ", joined)))
         if WHOLE_FOLDER.search(command):
             used.add(".")
-        for word in sorted((words | used) - {""}):
-            if reason := self._sensitive(word, folders, inside=word in used):
-                return reason
-        return None
+        return words - {""}, used - {""}, folders
 
     def _sensitive(self, path, folders, inside):
         """Does this path name a secret or a file that runs later? inside: also look in folders."""
@@ -334,6 +406,8 @@ class Gate:
     def _check_command(self, command):
         if self.approved and command.strip() == self.approved.strip():
             return [], []
+        if command.strip() in self.commands:
+            return [], []
         notes = strange_letters(command)
         try:
             parts = split_command(command)
@@ -344,11 +418,33 @@ class Gate:
         for words, patterns in parts:
             if words == self.exact or any(words[: len(rule)] == rule for rule in self.allowed):
                 continue
+            if any(tuple(words[: len(start)]) == start for start in self.starts):
+                reason = self._check_allowed(command, words, patterns, folders)
+                if not reason:
+                    continue
+                reasons.append(reason)
+                ways.append(shlex.quote(visible(shlex.join(words))))
+                continue
             reason = self._check_words(words, patterns, folders)
             if reason:
                 reasons.append(reason)
                 ways.append(shlex.quote(visible(shlex.join(words))))
         return reasons, ways if len(reasons) == len(ways) else []
+
+    def _check_allowed(self, command, words, patterns, folders):
+        """The user allowed this start of a command. That is no yes for secrets or other folders."""
+        if not self._harmless_names(command):
+            return "You allowed this kind of command, but this one can touch secrets or special files."
+        try:
+            names = [n for word in words[1:] for n in (expand(word, folders) if patterns else [word])]
+        except Unclear as error:
+            return f"'{words[0]}' gets a pattern. {error}"
+        for name in names:
+            option, _, value = name.partition("=")
+            path = value if name.startswith("-") else name
+            if path and (reason := self._check_path(path, folders)):
+                return reason
+        return None
 
     def _check_words(self, words, patterns, folders):
         """Return why one simple command is not safe, or None."""
@@ -398,6 +494,20 @@ class Gate:
                 if reason := self._check_path(path or ".", folders):
                     return reason
         return None
+
+
+def start_of(words):
+    """The start of a command that is useful to allow, such as python3 or npm test. Or None."""
+    name, rest = words[0], words[1:]
+    if Path(name).name in TOO_BROAD or "=" in name:
+        return None
+    if tuple(words[:2]) in RUNNERS:
+        inner = start_of(words[2:]) if len(words) > 2 and words[2][0] != "-" else None
+        return (*words[:2], *inner) if inner else None
+    # python3 stays alone: the agent can write any file and run it, so one file is no real limit.
+    if rest and re.fullmatch(r"[a-z][a-z:-]*", rest[0]) and name not in FILES_FOLLOW:
+        return None if RISKY_PARTS & set(rest) else (name, rest[0])
+    return None if name in ("git", "npm", "pnpm", "yarn", "uv", "make") else (name,)
 
 
 def read_rule(rule):
