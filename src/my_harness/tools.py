@@ -23,7 +23,7 @@ MAX_SEARCH_TIME = 10  # seconds for one find
 MAX_SEARCH_FILE = 5_000_000  # bytes. find does not look inside larger files
 MAX_TIMEOUT = 600  # seconds
 SKIP_FOLDERS = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"}
-JSON_TYPES = {"string": str, "integer": int, "boolean": bool}
+JSON_TYPES = {"string": str, "integer": int, "boolean": bool, "array": list}
 
 
 class ToolError(Exception):
@@ -31,14 +31,18 @@ class ToolError(Exception):
 
 
 def manual(name, description, required, optional=None):
-    """Build the manual. Each input is name=(type, description)."""
+    """Build the manual. Each input is name=(type, description). An array holds strings."""
     inputs = {**required, **(optional or {})}
+    properties = {k: {"type": t, "description": d} for k, (t, d) in inputs.items()}
+    for entry in properties.values():
+        if entry["type"] == "array":
+            entry["items"] = {"type": "string"}
     return {
         "name": name,
         "description": description,
         "input_schema": {
             "type": "object",
-            "properties": {k: {"type": t, "description": d} for k, (t, d) in inputs.items()},
+            "properties": properties,
             "required": list(required),
             "additionalProperties": False,
         },
@@ -117,6 +121,8 @@ def check_inputs(schema, inputs):
         # In Python, True is also an integer, so check for that mistake.
         if not isinstance(value, JSON_TYPES[kind]) or (kind == "integer" and value is True):
             raise ToolError(f"Input '{name}' must be of type {kind}.")
+        if kind == "array" and not all(isinstance(item, str) for item in value):
+            raise ToolError(f"Input '{name}' must be a list of strings.")
         if kind == "integer" and value < 1:
             raise ToolError(f"Input '{name}' must be 1 or more.")
 

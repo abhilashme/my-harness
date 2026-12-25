@@ -4,8 +4,10 @@ import json
 
 from .compaction import SMALL_CHAT, continue_task, default_limit, summarize, without_block
 from .provider import HarnessError, ask_model, context_window
+from .question import NOBODY
 from .tools import ToolError, check_inputs
 
+SHORT_ANSWER = 600  # characters
 MAX_TRIPS = 50  # stops a model that never finishes
 ROOM_TO_WORK = 5  # replies between two summaries in one turn, if the window allows it
 
@@ -24,6 +26,7 @@ class Agent:
         limit=None,
         tell=lambda text: None,
         gate=lambda call: None,
+        alone=False,
     ):
         self.client = client
         self.model = model
@@ -42,6 +45,7 @@ class Agent:
         self.summarized = False  # did this turn already get a summary?
         self.wait_until = 0  # after a failed summary, wait for this many messages
         self.gate = gate  # raises ToolError if a call may not run
+        self.alone = alone  # nobody can answer a question of the model
         self.tell = tell  # shows a short notice to the user
         self.session = session  # saves the messages, if there is one
         self.notes = []  # news to add to the next message
@@ -71,7 +75,7 @@ class Agent:
         self.messages.append({"role": role, "content": content})
         self._save()
 
-    def _log_typed(self, text):
+    def log_typed(self, text):
         """Keep the user's words apart from all other text. None takes back the last ones."""
         if text is None:
             self.typed.pop()
@@ -99,7 +103,7 @@ class Agent:
             notes.append(f"[The model is now {self.model}.]")
             self.told_model = self.model
         self.notes = []
-        self._log_typed(task)
+        self.log_typed(task)
         try:
             self._add("user", "\n\n".join([*notes, task]))
             return self._loop(task)
@@ -107,13 +111,13 @@ class Agent:
             if len(self.messages) == start + 1 and self.compactions == compactions:
                 del self.messages[start:]  # nothing happened yet, so forget the task
                 self.told_model, self.notes = told_before, notes_before
-                self._log_typed(None)
+                self.log_typed(None)
                 self._save()
             else:
                 # Tools ran. Keep them, so the model knows what it already changed.
                 note = "[This turn stopped before you finished. Wait for the next message.]"
                 self._add("user", note)
-                self._log_typed("[The work on the message above stopped before its end.]")
+                self.log_typed("[The work on the message above stopped before its end.]")
             raise
 
     def size(self):
@@ -186,7 +190,13 @@ class Agent:
         if self.session:
             self.session.compact(messages, self.model)
 
+    def _only_asked(self, answer, used):
+        """Is this answer just a question, before any work? A longer answer can end with an offer."""
+        return "?" in answer and len(answer) <= SHORT_ANSWER and used <= {"find", "read", "recall"}
+
     def _loop(self, task):
+        used = set()  # the tools that ran for this task
+        reminded = not self.alone
         for _ in range(MAX_TRIPS):
             # Every tool call has its result here, so a summary cannot separate them.
             if self._too_long():
@@ -205,8 +215,13 @@ class Agent:
             calls = [block for block in blocks if block["type"] == "tool_use"]
             if reply.stop_reason == "pause_turn":
                 continue  # the provider is still working on a web search
+            used |= {call["name"] for call in calls}
             if not calls:
                 answer = "\n".join(b["text"] for b in blocks if b["type"] == "text")
+                if not reminded and self._only_asked(answer, used):
+                    reminded = True
+                    self._add("user", f"[{NOBODY}]")
+                    continue
                 return answer + ("\n[The reply hit the length limit.]" if cut_off else "")
 
             # Every request has an id, and every id gets an answer.

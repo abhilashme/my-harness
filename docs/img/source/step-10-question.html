@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.task{background:#d9793b;color:#fff;border-radius:16px;padding:20px 28px;font-weight:700;text-align:center;margin-top:34px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:32px}
+.box{border-radius:16px;padding:26px 28px}
+.yes{background:#d7f0e6}.head{background:#ffe7ae}
+.box h2{margin:0 0 4px;font-size:30px}
+.box p{margin:0 0 18px}
+.win{padding:22px 26px;font-size:21px;line-height:1.6;height:236px}
+.win .y{color:#ffd27a}
+.down{display:block;margin:16px auto}
+.res{background:#fff;border-radius:12px;padding:18px 22px;min-height:118px}
+.res .cmd{color:#a4531d}
+.why{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:32px}
+</style>
+<h1>Your agent asks instead of guessing</h1>
+<div class="sub">A wrong guess wastes work. One short question costs you a second.</div>
+<div class="task">You: "Write a hello world program."&nbsp;&nbsp;The agent: in which language?</div>
+<div class="g">
+ <div class="box yes"><h2>In a chat, you answer</h2><p>Type a number, or your own words.</p>
+ <div class="dark win cmd">The agent asks you a question:<br>&nbsp;&nbsp;| Do you want Python or Go?<br>&nbsp;&nbsp;1. Python<br>&nbsp;&nbsp;2. Go<br><span class="y">Type a number, or your own answer: 2</span></div>
+ <svg class="down orange" width="50" height="50" viewBox="0 0 50 50"><path d="M25 4V42M10 28 25 43 40 28"/></svg>
+ <div class="res"><strong>It uses your pick</strong><br>It creates <span class="cmd">hello.go</span></div></div>
+ <div class="box head"><h2>With -p, nobody can answer</h2><p>The agent must not wait forever.</p>
+ <div class="dark win cmd">The agent has a question,<br>but nobody can answer:<br>&nbsp;&nbsp;| Do you want Python or Go?<br><span class="y">Choose yourself, do the work,<br>and say what you assumed.</span></div>
+ <svg class="down orange" width="50" height="50" viewBox="0 0 50 50"><path d="M25 4V42M10 28 25 43 40 28"/></svg>
+ <div class="res"><strong>It chooses and tells you</strong><br>It creates <span class="cmd">hello.py</span>: "I assumed Python."</div></div>
+</div>
+<div class="why"><div class="card"><strong>Good questions</strong><br>Language, design, which of two files</div><div class="card"><strong>Not for questions</strong><br>Small details, facts that it can look up, passwords</div></div>

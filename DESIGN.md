@@ -5,7 +5,7 @@ A small coding agent in Python. It follows the 15 steps in
 
 Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
 (sessions), step 5 (compaction), step 6 (memory), step 7 (safety), step 8
-(the AI judge) and step 9 (search), of 15.
+(the AI judge), step 9 (search) and step 10 (questions), of 15.
 
 > **Warning:** the agent asks before risky actions, but it can create and change files in your project
 > without asking. Use git, or keep a copy. A command that you allow has the same power as you.
@@ -56,6 +56,7 @@ uv run my-harness -p "say hi in three words"
 - `compaction.py`: replaces a long chat with a summary.
 - `memory.py`: the notes that last between sessions, and `/dream`.
 - `safety.py`: decides which actions need a yes, and makes hidden characters visible.
+- `question.py`: the tool that asks you a question.
 - `judge.py`: the AI judge, and its rules.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
@@ -399,3 +400,26 @@ The search tool is `find`, from step 2. This step makes it safe and gives it lim
 #### What it does not protect
 
 - **A key inside a normal file**, for example in `app.py`, still appears in a search. Keep keys in `.env`.
+
+### Step 10: questions
+
+![In a chat, the agent asks one question with a numbered list. You type a number or your own answer, and the agent goes on with it. With -p nobody can answer, so the agent chooses itself, does the work and says what it assumed.](docs/img/step-10-question.png)
+
+- **The tool `ask` sends one question**, with up to 9 choices. You type a number, or an answer in your
+  own words. The agent then goes on with the same task.
+- **With `-p`, or if the input ends, nobody can answer.** The model must choose the most reasonable
+  answer, do the work, and say what it assumed.
+- **If the model writes a question as normal text**, its turn ends without work. In a chat you can still
+  answer. With `-p`, the program tells the model once to choose itself. It does this only for a short
+  answer with a question mark, before any work.
+- **Your answer counts as your words**, for the judge (step 8) and for the memory (step 6). But the agent
+  writes the choices, so read them before you pick one. They are short, stay on one line, and hidden
+  characters become visible.
+- **The text of the agent has a `|` in front**, so it cannot look like a question from the program, for
+  example "Allow this?".
+- **A question is no permission.** If you answer "yes, delete it", the check for risky actions still runs.
+- **Ctrl-C at a question stops the turn.**
+- **What we learned:** the message "nobody is here, so choose and say what you assumed" was not enough.
+  In 3 of 5 runs, Nemotron then only showed the code and created no file. Now the message says to do the
+  work first. After that, 10 of 10 runs created the file and named the choice.
+- **What it does not solve:** the model decides when to ask. It can still guess, or ask too much.

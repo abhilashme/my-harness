@@ -91,7 +91,8 @@ GIT = {
 }
 SEARCH = re.compile(r"\b(?:grep|rg|find)\b")
 USE_FIND = " To search or count in the project, use the find tool with text. It needs no yes."
-NO_FILES = {"remember", "recall", "forget"}  # they reach only the memory, which has its own checks
+# They reach only the memory, which has its own checks, and the user.
+NO_FILES = {"remember", "recall", "forget", "ask"}
 
 
 class Unclear(Exception):

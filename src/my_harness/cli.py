@@ -21,6 +21,7 @@ from .judge import judge
 from .loop import Agent
 from .memory import Memory, dream
 from .provider import DEFAULT_MODEL, JUDGE_MODEL, WEB_SEARCH, HarnessError, connect
+from .question import Question
 from .safety import MODES, Gate, clean, private, visible
 from .sessions import Session, describe, saved_sessions
 from .tools import Tools
@@ -76,6 +77,13 @@ def main():
         gate = Gate(".", args.allow, ask_user if somebody_there else None, show_notice)
         gate.mode = args.permissions
         client = connect()
+
+        def heard(answer):
+            """An answer counts as words of the user, for the judge and for the memory."""
+            agent.log_typed(answer)
+            memory.heard.append(answer)
+
+        question = Question(read_answer if somebody_there else None, show_text, heard)
         agents_md = read_project_instructions(".")
         memory = Memory(".")
         index = memory.index()
@@ -88,7 +96,7 @@ def main():
             client,
             model,
             session.about["instructions"],
-            Tools(private=private).menu | memory.menu,
+            Tools(private=private).menu | memory.menu | question.menu,
             [WEB_SEARCH] if args.web else [],
             show_call,
             show_usage,
@@ -96,6 +104,7 @@ def main():
             args.compact_at,
             show_notice,
             gate,
+            alone=not somebody_there,
         )
         judge_model = args.judge_model or JUDGE_MODEL
         gate.judge = lambda action: judge(client, judge_model, agent.typed, action)
@@ -146,10 +155,28 @@ def find_session(args):
 
 def show_call(call):
     """Show each action on stderr, so stdout holds only the answer."""
+    if call["name"] == "ask":
+        return  # the question itself appears on the screen
     details = visible(json.dumps(call["input"], ensure_ascii=False))
     if len(details) > 150:
         details = f"{details[:150]} [and {len(details) - 150:,} more characters]"
     print(f"-> {visible(call['name'])} {details}", file=sys.stderr, flush=True)
+
+
+def show_text(text):
+    print(text, file=sys.stderr, flush=True)
+
+
+def read_answer(prompt):
+    forget_typed_keys()
+    return input(prompt)
+
+
+def forget_typed_keys():
+    """Forget keys that the user pressed before the question was on the screen."""
+    sys.stderr.flush()
+    if termios:
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
 
 
 def ask_user(action, reasons):
@@ -157,10 +184,7 @@ def ask_user(action, reasons):
     print(f"\nThe agent asks for permission. {action}\n", file=sys.stderr)
     for reason in reasons:
         print(f"Why I ask: {visible(reason)}", file=sys.stderr)
-    sys.stderr.flush()
-    if termios:
-        # Forget keys that you pressed before the question was on the screen.
-        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    forget_typed_keys()
     while True:
         try:
             answer = input("Allow this? (yes/no) ").strip().lower()
