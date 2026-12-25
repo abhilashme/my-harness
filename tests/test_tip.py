@@ -39,6 +39,7 @@ def test_the_tip_reaches_the_user_and_the_model(monkeypatch, tmp_path, capsys):
         ("show me all my chats!", True),
         ("Can you see our previous conversations? show the last chat", True),
         ("open the last session", True),
+        ("what chats do I have", True),
         ("Add a chats table to the database", False),
         ("list the files in chats/", False),
         ("fix the session bug in login.py", False),

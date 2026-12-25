@@ -106,6 +106,8 @@ def chats_wish(text):
         return False
     whole = r"\W*(?:(?:please|list|show|see|open|me|the|all|my|of) )*chats?\W*"
     part = r"\b(?:my|previous|past|saved|earlier|older|old|last)\s(?:\w+\s)?(?:chats?|conversations?|sessions?)\b"
+    asks = r"\b(?:what|which) chats (?:do|did) (?:i|we)\b"
+    part = f"{part}|{asks}"
     return bool(re.fullmatch(whole, text, re.IGNORECASE) or re.search(part, text, re.IGNORECASE))
 
 

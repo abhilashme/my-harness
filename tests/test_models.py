@@ -128,3 +128,17 @@ def test_the_model_at_the_start(monkeypatch, project, capsys):  # noqa: F811
 def test_helper_errors_are_plain():
     with pytest.raises(HarnessError, match="--model haiku"):
         cli.model_at_start(client_with()[0], "zzzzzz")
+
+
+def test_a_warning_for_a_model_that_we_did_not_test(monkeypatch, project, capsys):  # noqa: F811
+    chat(monkeypatch, client_with()[0], "/model kimi")
+    assert "not tested" in capsys.readouterr().err
+    chat(monkeypatch, client_with()[0], "/model nemotron lightning free")
+    assert "not tested" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("word", ["exit", "Quit", "/quit"])
+def test_leaving_without_the_slash(monkeypatch, project, word):  # noqa: F811
+    client, requests = client_with()
+    chat(monkeypatch, client, word)
+    assert requests == []

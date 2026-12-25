@@ -25,7 +25,7 @@ from .judge import judge
 from .loop import Agent
 from .mcp import Approvals, Servers, explain, server_rule
 from .memory import Memory, dream
-from .models import cheapest_first, find_model, label
+from .models import NOT_TESTED, TESTED, cheapest_first, find_model, label
 from .provider import (
     DEFAULT_MODEL,
     EFFORTS,
@@ -372,7 +372,7 @@ def chat(agent, memory, gate, reach, lists):
             continue
         if not line:
             continue
-        if line == "/exit":
+        if line.lower() in ("/exit", "/quit", "exit", "quit"):
             break
         before = len(calls(agent.client))
         try:
@@ -471,6 +471,8 @@ def model_at_start(client, text):
     if found.model:
         if found.why or found.model != text:
             show_notice(f"[Model: {found.model}. {found.why}]".replace(". ]", "]"))
+        if found.model not in TESTED:
+            show_notice(NOT_TESTED)
         return found.model
     names = "".join(f"\n  {label(name, client)}" for name in found.choices)
     raise HarnessError(
@@ -501,6 +503,8 @@ def change_model(agent, text):
         return
     agent.model = model
     print(f"Model: {label(model, client)}")
+    if model not in TESTED:
+        show_notice(NOT_TESTED)
     if getattr(client, "effort", None):
         set_effort(client, model, client.effort)
 

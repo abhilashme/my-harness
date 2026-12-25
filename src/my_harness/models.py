@@ -10,6 +10,16 @@ from .cost import PRICES
 from .provider import JUDGE_MODEL
 
 MAX_CHOICES = 9
+# We ran this agent live with these models. Others can work well or badly.
+TESTED = [
+    "anthropic/claude-haiku-5.5",
+    "nvidia/nemotron-3.5-lightning",
+    "nvidia/nemotron-3.5-lightning:free",
+]
+NOT_TESTED = (
+    "[This model is not tested with this agent. A weak model can invent files or answers. "
+    "Lines that start with -> show what it really did]"
+)
 FAMILIES = ["haiku", "sonnet", "opus", "fable"]
 
 

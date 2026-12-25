@@ -648,3 +648,14 @@ A user typed `/model nemo`. The program accepted it without a check, so each mes
 A user asked for the chats, and the agent listed text files of the project. The saved chats are in the home
 folder, so the model cannot see them, and no chat command showed them. Now `/chats` lists them, and the
 program names this command when you ask for old chats in normal words. To open one, use `my-harness -r`.
+
+#### Later addition: a model can invent files
+
+With a Mistral model, a user got a list of six chat files and the text of one. None of them existed. The user
+switched to Claude Haiku in the same chat, and Haiku saw that no search had found these files.
+
+- We asked "what chats do I have" in an empty folder. Mistral Nemo invented chats in 1 of 8 runs, without a
+  search. Claude Haiku did so in 0 of 4.
+- **The program now warns you when you take a model that we did not test.** It cannot see if an answer is
+  true. The lines with `->` show what the model really did: a list of files without such a line is a guess.
+- **`exit` and `quit` work without the slash.** Before, they went to the model, which cannot close the program.
