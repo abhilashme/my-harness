@@ -81,6 +81,7 @@ def main():
         if args.p is None:
             chat(agent, memory)
         else:
+            memory.heard.append(args.p)
             print(agent.run_turn(args.p))
     except HarnessError as error:
         sys.exit(str(error))  # prints to stderr, exit code 1
@@ -153,6 +154,7 @@ def chat(agent, memory):
             if line.startswith("/"):
                 command(agent, line, memory)
             else:
+                memory.heard.append(line)
                 print(agent.run_turn(line))
         except KeyboardInterrupt:
             print("\nStopped. Files that already changed stay changed.")

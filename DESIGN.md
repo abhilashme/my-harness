@@ -204,9 +204,15 @@ Our Postgres version is 16
 - **The program makes the model merge.** The model must see a note before it replaces or deletes it.
   Before a new topic, it must look at the existing ones. In our first test, Nemotron made a second
   note about the same database.
+- **Every save and every deletion needs a quote of the user's own words.** The program checks that the
+  user typed these words in this chat, and that they are not only a question. In a test, we only
+  asked which database we use. Nemotron read this document, took the Postgres example from it, and
+  saved it as a fact about another project. The check cannot see if the rest of the note is right.
+- **The instructions say to stay in the project folder.** This is only text. The agent can still read
+  every file that your user account can read, until the permission step.
 - **A decision is not a task.** We first told Nemotron only "We decided: Postgres, not SQLite". It
   installed software, started a database server and changed a system file. The instructions now
-  forbid this, but they are no guarantee. The permission step must solve it.
+  forbid this, but they are no guarantee: in one of eight later runs, it still changed a file. The permission step must solve it.
 - **What to save is the model's choice.** The rules are text, so a model can still break them. Each
   save shows on the screen as `-> remember`.
 

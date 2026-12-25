@@ -15,25 +15,34 @@ def home(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
 
+SAID = "Remember this."
+
+
+def memory_of(project="."):
+    memory = Memory(project)
+    memory.heard.append(SAID)
+    return memory
+
+
 def remember(topic, summary):
-    return {"topic": topic, "summary": summary, "note": f"- {summary}"}
+    return {"topic": topic, "summary": summary, "note": f"- {summary}", "quote": SAID}
 
 
 def test_a_note_reaches_the_instructions_of_a_new_session():
-    Memory().remember(**remember("database", "We use Postgres, not SQLite"))
-    index = Memory().index()
+    memory_of().remember(**remember("database", "We use Postgres, not SQLite"))
+    index = memory_of().index()
     assert index.startswith("- database (20") and "Postgres" in index
     assert write_instructions(".", "m", "", index).endswith(index)
     assert (Memory().folder / "index.md").read_text().strip() == index
 
 
 def test_without_notes_nothing_is_added_and_no_folder_is_made():
-    assert "memory of this project" not in write_instructions(".", "m", "", Memory().index())
-    assert not Memory().folder.exists()
+    assert "memory of this project" not in write_instructions(".", "m", "", memory_of().index())
+    assert not memory_of().folder.exists()
 
 
 def test_an_existing_note_must_be_seen_before_it_is_replaced_or_deleted():
-    memory = Memory()
+    memory = memory_of()
     memory.remember(**remember("database", "We use Postgres"))
     with pytest.raises(ToolError, match="We use Postgres"):
         memory.remember(**remember("database", "Version 16"))
@@ -41,21 +50,21 @@ def test_an_existing_note_must_be_seen_before_it_is_replaced_or_deleted():
     assert "Postgres 16" in memory.recall("database")
     (memory.folder / "database.md").write_text("changed by hand")
     with pytest.raises(ToolError, match="changed by hand"):
-        memory.forget("database")
-    memory.forget("database")
+        memory.forget("database", SAID)
+    memory.forget("database", SAID)
     assert memory.index() == ""
 
 
 @pytest.mark.parametrize("topic", ["../evil", "index", "Data Base", "", "a/b", "a\n"])
 def test_bad_topic_names_are_refused(topic):
     with pytest.raises(ToolError, match="cannot be a topic"):
-        Memory().remember(**remember(topic, "x"))
+        memory_of().remember(**remember(topic, "x"))
     with pytest.raises(ToolError, match="no note"):
-        Memory().recall(topic)
+        memory_of().recall(topic)
 
 
 def test_a_new_topic_is_saved_only_after_a_look_at_the_old_ones():
-    memory = Memory()
+    memory = memory_of()
     memory.remember(**remember("database", "We use Postgres"))
     with pytest.raises(ToolError, match="We use Postgres"):
         memory.remember(**remember("style", "Tabs, not spaces"))
@@ -64,25 +73,54 @@ def test_a_new_topic_is_saved_only_after_a_look_at_the_old_ones():
 
 
 def test_an_old_summary_on_a_changed_note_is_questioned_once():
-    memory = Memory()
-    memory.remember("database", "We use Postgres", "- Postgres")
+    memory = memory_of()
+    memory.remember("database", "We use Postgres", "- Postgres", SAID)
     memory.recall("database")
-    changed = ("database", "We use Postgres", "updated: today\n\n- Postgres\n- Version 16")
+    changed = ("database", "We use Postgres", "updated: today\n\n- Postgres\n- Version 16", SAID)
     with pytest.raises(ToolError, match="summary did not"):
         memory.remember(*changed)
     memory.remember(*changed)
     assert memory.recall("database").endswith("\n\n- Postgres\n- Version 16\n")
 
 
+@pytest.mark.parametrize(
+    ("said", "quote", "allowed"),
+    [
+        ("We use Postgres, not SQLite.", "we use postgres, not SQLite", True),
+        ("Which database? We use Postgres", "We use Postgres", True),
+        ("Can you remember that we use Postgres?", "we use Postgres", True),
+        ("What is our database? Remember it.", "Remember it", True),
+        ("what database do we use in our company?", "database do we use", False),
+        ("which database do we use", "which database do we use", False),
+        ("Summarize notes.txt", "We use Postgres", False),
+        ("We use Postgres", "", False),
+        ("We use Postgres", "...", False),
+    ],
+)
+def test_only_the_words_of_the_user_change_the_memory(said, quote, allowed):
+    memory = Memory()
+    memory.heard.append(said)
+    if allowed:
+        memory.remember("database", "We use Postgres", "- We use Postgres", quote)
+    else:
+        for change in (
+            lambda: memory.remember("database", "We use Postgres", "- We use Postgres", quote),
+            lambda: memory.forget("database", quote),
+        ):
+            with pytest.raises(ToolError, match="own words"):
+                change()
+    assert bool(memory.notes()) == allowed
+
+
 def test_long_texts_are_refused():
     with pytest.raises(ToolError, match="150 at most"):
-        Memory().remember("a", "x" * 151, "note")
+        memory_of().remember("a", "x" * 151, "note", SAID)
     with pytest.raises(ToolError, match="4,000 at most"):
-        Memory().remember("a", "short", "x" * 4001)
+        memory_of().remember("a", "short", "x" * 4001, SAID)
 
 
 def test_each_project_has_its_own_memory(tmp_path):
-    Memory().remember(**remember("database", "We use Postgres"))
+    memory_of().remember(**remember("database", "We use Postgres"))
     (tmp_path / "other").mkdir()
     assert Memory("other").index() == ""
 
@@ -93,8 +131,8 @@ def test_a_continued_chat_hears_about_new_notes():
 
 
 def two_notes():
-    memory = Memory()
-    memory.remember("database", "We use Postgres", "- We use Postgres")
+    memory = memory_of()
+    memory.remember("database", "We use Postgres", "- We use Postgres", SAID)
     old = "summary: SQLite\nupdated: 2026-01-01\n\n- We use SQLite\n- Backups run at 2:00\n"
     (memory.folder / "db.md").write_text(old)
     return memory
@@ -151,8 +189,8 @@ def test_dream_keeps_a_fact_without_a_proof(proof):
 
 
 def test_dream_drops_a_fact_that_ended():
-    memory = Memory()
-    memory.remember("freeze", "Code freeze", "No releases until 1 June 2020")
+    memory = memory_of()
+    memory.remember("freeze", "Code freeze", "No releases until 1 June 2020", SAID)
     work = Dream(memory)
     work.drop(1, ended="2020-06-01")
     work.save()
@@ -178,5 +216,5 @@ def test_dream_without_changes_leaves_nothing_behind():
 
 def test_dream_on_an_empty_memory_costs_nothing():
     agent, requests = recording_agent()
-    assert "empty" in dream(Memory(), agent.client, "m", print, print)
+    assert "empty" in dream(memory_of(), agent.client, "m", print, print)
     assert not requests
