@@ -89,6 +89,8 @@ GIT = {
     "branch": ("avr", ("--show-current", "--all")),
     "rev-parse": ("", ("--show-toplevel", "--abbrev-ref", "--short")),
 }
+SEARCH = re.compile(r"\b(?:grep|rg|find)\b")
+USE_FIND = " To search or count in the project, use the find tool with text. It needs no yes."
 NO_FILES = {"remember", "recall", "forget"}  # they reach only the memory, which has its own checks
 
 
@@ -115,6 +117,7 @@ class Gate:
         if self.mode == "all":
             return
         name, inputs = call["name"], call["input"]
+        hint = USE_FIND if name == "bash" and SEARCH.search(inputs["command"]) else ""
         reasons, ways = self.check(name, inputs)
         if not reasons:
             return
@@ -133,7 +136,7 @@ class Gate:
                 return
             raise ToolError(
                 "The user said no. Do not try to do the same thing in another way. Tell the user "
-                "what is not done, and wait for the next message."
+                f"what is not done, and wait for the next message.{hint}"
             )
         how = (
             "To allow it next time, the user can add: " + " ".join(f"--allow {w}" for w in ways)
@@ -146,7 +149,7 @@ class Gate:
         raise ToolError(
             f"Refused: this action needs a yes from the user, and nobody is here to answer. {why} "
             f"{how} Do not try to do the same thing in another way. Finish what you can, then "
-            "tell the user what is not done and how to allow it."
+            f"tell the user what is not done and how to allow it.{hint}"
         )
 
     def _ask_judge(self, name, inputs):
@@ -248,7 +251,8 @@ class Gate:
         if name not in ("read", "find", "write", "edit"):
             return [f"'{name}' is a tool that the safety check does not know."], []
         path = inputs.get("path", ".")
-        reasons = [self._check_path(path, [self.folder])]
+        # A search in the project cannot change anything, and it never shows what secrets hold.
+        reasons = [self._check_path(path, [self.folder], secrets_too=name == "find")]
         if name in ("write", "edit"):
             reasons += [self._check_change(path), self._check_emptied(name, path, inputs)]
         return [reason for reason in reasons if reason], []
@@ -273,7 +277,7 @@ class Gate:
         except (OSError, RuntimeError, ValueError):
             return None
 
-    def _check_path(self, path, bases):
+    def _check_path(self, path, bases, secrets_too=False):
         """Is this path in the project and not a secret? It must hold for each start folder."""
         for base in bases:
             full = self._resolve(path, base)
@@ -285,6 +289,8 @@ class Gate:
                 return "You started the agent in your home folder or above it, so it always asks."
             if not full.is_relative_to(self.folder):
                 return f"This is outside the project: {full}."
+            if secrets_too:
+                continue
             if is_secret(full.relative_to(self.folder)) or is_secret(Path(path)):
                 return f"This file can hold passwords or keys: {path}."
         return None
@@ -419,12 +425,15 @@ def holds_secrets(folder):
     return False
 
 
-def private(file, folder):
-    """Files that find must not look into: secrets, and links that leave the folder."""
+def private(file, folder, project):
+    """Files that find must not look into: secrets, and links that leave the place it searches."""
     real = file.resolve()
-    if not real.is_relative_to(folder):
-        return True
-    return is_secret(file.relative_to(folder)) or is_secret(real.relative_to(folder))
+    if folder.is_relative_to(project):
+        # The names of all folders inside the project count, such as .ssh in .ssh/config.
+        if not real.is_relative_to(project):
+            return True
+        return is_secret(file.relative_to(project)) or is_secret(real.relative_to(project))
+    return not real.is_relative_to(folder) or is_secret(file) or is_secret(real)
 
 
 def split_command(command, strict=True):

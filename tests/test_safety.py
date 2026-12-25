@@ -194,6 +194,8 @@ def test_unclear_rules_are_refused(rule):
         ("read", "a\0b", False),
         ("find", ".", True),
         ("find", "..", False),
+        ("find", ".env", True),
+        ("find", "link", False),
     ],
 )
 def test_files(name, path, fine):
@@ -224,6 +226,29 @@ def test_find_does_not_show_secrets(project):
     found = tools.find(text="KEY|private")
     assert "visible" in found and "hunter2" not in found and "far.txt" not in found
     assert "inside 3 files" in found
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        {"path": ".env"},
+        {"path": "./src/../.env"},
+        {"path": "innocent.txt"},
+        {"path": ".ssh"},
+        {"path": ".ssh/config"},
+        {"files": ".env"},
+        {"files": "*", "path": "."},
+        {"path": ".."},
+        {"path": "../.aws"},
+        {"path": "link"},
+    ],
+)
+def test_search_never_shows_what_secrets_hold(project, inputs):
+    for folder in (project / ".ssh", project.parent / ".aws"):
+        folder.mkdir()
+        (folder / "config").write_text("KEY=hunter2")
+    found = Tools(private=private).find(text="KEY", **inputs)
+    assert "hunter2" not in found and "secrets" in found
 
 
 def test_hidden_tricks_become_visible():
@@ -293,3 +318,12 @@ def test_chat_asks_in_the_terminal(project, monkeypatch, typed, gone, capsys):
     cli.main()
     assert (project / "app.py").exists() != gone
     assert "  | rm app.py" in capsys.readouterr().err
+
+
+def test_a_refused_search_points_to_the_find_tool():
+    for gate in (Gate("."), ask_with(False)[0]):
+        with pytest.raises(ToolError, match="use the find tool"):
+            gate({"name": "bash", "input": {"command": "for f in *.py; do grep -c def $f; done"}})
+        with pytest.raises(ToolError) as error:
+            gate({"name": "bash", "input": {"command": "rm app.py"}})
+        assert "find tool" not in str(error.value)

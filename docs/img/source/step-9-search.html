@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.g{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:34px}
+.box{border-radius:16px;padding:26px 28px}
+.no{background:#f6dcd4}.yes{background:#d7f0e6}
+.box h2{margin:0 0 14px;font-size:29px}
+.files{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.files div{background:#fff;border-radius:10px;padding:14px 0;text-align:center;font-size:20px}
+.box p{margin:18px 0 0}
+.win{padding:22px 26px;font-size:21px;line-height:1.55}
+.win .y{color:#ffd27a}
+h3{font-size:30px;margin:38px 0 16px}
+.lim{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.lim .card{text-align:center;padding:24px}
+.lim b{display:block;font-size:46px;color:#a4531d;line-height:1.1}
+.then{background:#d9793b;color:#fff;border-radius:16px;padding:20px 28px;margin-top:22px;font-weight:700;text-align:center}
+.sec{background:#ffe7ae;border-radius:16px;padding:26px 28px;margin-top:32px;display:grid;grid-template-columns:1fr 1.25fr;gap:34px;align-items:center}
+</style>
+<h1>Search is free, but it has limits</h1>
+<div class="sub">A search cannot break anything, so your agent does not ask you. "Where are all the functions?"</div>
+<div class="g">
+ <div class="box no"><h2>Before: read every file</h2><div class="files"><div>cli.py</div><div>loop.py</div><div>tools.py</div><div>judge.py</div><div>safety.py</div><div>memory.py</div><div>context.py</div><div>and more</div></div><p>Slow, and the model counted wrong.</p></div>
+ <div class="box yes"><h2>Now: one search</h2><div class="dark win cmd">find "def " in src<br>cli.py:33: def main():<br>loop.py:14: def __init__(<br><span class="y">[135 matches: cli.py 11, loop.py 19 ...]</span></div></div>
+</div>
+<h3>A search stops at the first of these limits</h3>
+<div class="lim"><div class="card"><b>200</b>results</div><div class="card"><b>30,000</b>characters</div><div class="card"><b>10</b>seconds</div></div>
+<div class="then">Then it tells the model: this list is not complete, so narrow the search.</div>
+<div class="sec"><div><strong>Secret files stay closed</strong><br>The search never shows what is inside them, whatever you allow.</div><div class="dark win cmd">find "KEY" in .env<br><span class="y">[Did not look inside 1 file that can hold secrets.]</span></div></div>

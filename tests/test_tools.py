@@ -1,3 +1,5 @@
+import os
+import signal
 import time
 
 import pytest
@@ -82,9 +84,11 @@ def test_bash_does_not_get_the_api_key(tools, monkeypatch):
 def test_find(tools):
     tools.write("src/deep/b.py", "two = 2\n")
     tools.write("node_modules/c.py", "two\n")
-    assert tools.find(files="*.py") == "a.py\nsrc/deep/b.py"
+    assert tools.find(files="*.py").startswith("a.py\nsrc/deep/b.py\n[2 files. To find")
     assert tools.find(files="src/**/*.py") == "src/deep/b.py"
-    assert tools.find(text="^two") == "a.py:2: two\na.py:3: two\nsrc/deep/b.py:1: two = 2"
+    counts = "[3 matches: a.py 2, src/deep/b.py 1]"
+    lines = "a.py:2: two\na.py:3: two\nsrc/deep/b.py:1: two = 2"
+    assert tools.find(text="^two") == f"{lines}\n{counts}"
     assert tools.find(text="zzz").startswith("No matches")
     with pytest.raises(ToolError, match="not valid"):
         tools.find(text="(")
@@ -103,3 +107,35 @@ def test_find(tools):
 def test_strict_inputs(tool, inputs, advice):
     with pytest.raises(ToolError, match=advice):
         check_inputs(tool["input_schema"], inputs)
+
+
+def test_find_searches_one_file(tools):
+    assert tools.find(text="two$", path="a.py").startswith("a.py:2: two\na.py:3: two\n[2 ")
+    with pytest.raises(ToolError, match="does not exist"):
+        tools.find(path="nope")
+
+
+def test_a_big_search_stops_and_says_so(tools):
+    big = tools.folder / "big.txt"
+    big.write_text("same\n" * 200)
+    assert "Stopped" not in tools.find(text="same", path="big.txt")
+    big.write_text("same\n" * 201)
+    found = tools.find(text="same", path="big.txt").splitlines()
+    assert len(found) == 201 and "Stopped at 200 results" in found[-1] and "Narrow" in found[-1]
+    big.write_text(("x" * 290 + "\n") * 150)
+    assert "Stopped at 30,000 characters" in tools.find(text="x", path="big.txt")
+
+
+def test_a_slow_search_stops(tools, monkeypatch):
+    monkeypatch.setattr("my_harness.tools.MAX_SEARCH_TIME", 0.3)
+    (tools.folder / "slow.txt").write_text("quick\n" + "a" * 40 + "b")
+    os.mkfifo(tools.folder / "pipe")
+    assert tools.find(text="quick") == "slow.txt:1: quick"  # the pipe does not block it
+    found = tools.find(text="quick|(a+)+$", path="slow.txt")
+    assert found.startswith("slow.txt:1: quick\n[Stopped at 0.3 seconds")
+    assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
+
+
+def test_the_manuals_send_searches_to_find(tools):
+    assert "not with shell commands" in tools.menu["find"][0]["description"]
+    assert "Do not search with grep" in tools.menu["bash"][0]["description"]

@@ -9,6 +9,9 @@ import os
 import re
 import signal
 import subprocess
+import threading
+from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 
 from .provider import KEY_VARIABLE
@@ -16,6 +19,8 @@ from .provider import KEY_VARIABLE
 MAX_OUTPUT = 30_000  # characters returned by one tool call
 MAX_LINES = 2_000  # lines returned by one read
 MAX_MATCHES = 200  # results returned by one find
+MAX_SEARCH_TIME = 10  # seconds for one find
+MAX_SEARCH_FILE = 5_000_000  # bytes. find does not look inside larger files
 MAX_TIMEOUT = 600  # seconds
 SKIP_FOLDERS = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"}
 JSON_TYPES = {"string": str, "integer": int, "boolean": bool}
@@ -74,20 +79,27 @@ BASH = manual(
     "bash",
     "Run a bash command and return its output. Simple commands that only read run at once. All "
     "others need a yes from the user, also those with $, > or a pattern such as *. Every command "
-    "starts in the project folder, and "
-    "nobody can type input. Use it to run programs and tests. Use read, edit and find for files.",
+    "starts in the project folder, and nobody can type input. Use it to run programs and tests. Do "
+    "not use it for files: use read, edit and write. Do not search with grep, rg, find or ls: use "
+    "the find tool.",
     {"command": ("string", "The command to run")},
     {"timeout": ("integer", f"Seconds before it is stopped. Default: 120. Maximum: {MAX_TIMEOUT}")},
 )
 FIND = manual(
     "find",
-    "Search the project. With files only, list the files with matching names. With text, list "
-    "the lines that match, as path:line: content.",
+    "Search the project. Always search with this tool, not with shell commands such as grep, rg, find "
+    "or ls. It never needs a yes from the user inside the project. With files only, it lists the "
+    "files with matching names. With text, it lists the lines that match, as path:line: content, "
+    "and counts them. To find something in many files, for example every function, search with text "
+    "and do not read the files one by one. "
+    f"It stops at {MAX_MATCHES} results or {MAX_SEARCH_TIME} seconds. If it says that the list is not "
+    "complete, search again with a smaller path, files or text. It never shows what is inside files "
+    "that can hold secrets, such as .env.",
     {},
     {
         "files": ("string", "File name pattern, for example *.py or src/*.md. Default: all files"),
         "text": ("string", "Regular expression to look for inside the files"),
-        "path": ("string", "Folder to search. Default: the project folder"),
+        "path": ("string", "Folder or file to search. Default: the project folder"),
     },
 )
 
@@ -109,6 +121,33 @@ def check_inputs(schema, inputs):
             raise ToolError(f"Input '{name}' must be 1 or more.")
 
 
+def count_files(number):
+    return f"{number} file{'' if number == 1 else 's'}"
+
+
+class TimeIsUp(BaseException):
+    """Not an Exception, so that no other code catches it by accident."""
+
+
+@contextmanager
+def time_limit(seconds):
+    """Stop the work inside after this time, also in the middle of one slow pattern."""
+    if not hasattr(signal, "setitimer") or threading.current_thread() is not threading.main_thread():
+        yield  # Windows has no such timer
+        return
+
+    def stop(number, frame):
+        raise TimeIsUp
+
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def shorten(text):
     """Keep the start and the end of a long output."""
     if len(text) <= MAX_OUTPUT:
@@ -119,7 +158,7 @@ def shorten(text):
 
 
 class Tools:
-    def __init__(self, folder=".", private=lambda file, folder: False):
+    def __init__(self, folder=".", private=lambda file, folder, project: False):
         self.private = private  # tells find which files it may not look into
         self.folder = Path(folder).resolve()
         self.seen = {}  # path -> the content the model last saw
@@ -207,40 +246,79 @@ class Tools:
         return text if process.returncode == 0 else f"{text}\n[Exit code {process.returncode}]"
 
     def find(self, files="*", text=None, path="."):
-        folder = self._path(path)
-        if not folder.is_dir():
-            raise ToolError(f"{path} is not a folder. To look inside a file, use read.")
+        place = self._path(path)
+        if not place.exists():
+            raise ToolError(f"{path} does not exist. Search without path to look everywhere.")
         try:
             pattern = re.compile(text) if text else None
         except re.error as error:
             raise ToolError(f"The pattern is not valid: {error}. Put \\ before ( [ . * + ?")
-        found, skipped = [], 0
-        for file in self._walk(folder):
+        found, skipped, stopped = [], {"secret": 0, "large": 0}, None
+        per_file = Counter()
+        try:
+            with time_limit(MAX_SEARCH_TIME):
+                for name, match in self._search(place, files, pattern, skipped):
+                    if len(found) == MAX_MATCHES:
+                        stopped = f"{MAX_MATCHES} results"
+                        break
+                    if sum(map(len, found)) + len(match) > MAX_OUTPUT:
+                        stopped = f"{MAX_OUTPUT:,} characters"
+                        break
+                    found.append(match)
+                    per_file[name] += 1
+        except TimeIsUp:
+            stopped = f"{MAX_SEARCH_TIME} seconds"
+        if not found and not stopped:
+            found.append("No matches. Try a shorter pattern or another folder.")
+        elif pattern and not stopped and len(found) > 1:
+            # Models count long lists badly, so count for them.
+            counts = ", ".join(f"{name} {count}" for name, count in per_file.items())
+            found.append(f"[{len(found)} matches: {counts}]")
+        elif not pattern and not stopped and len(found) > 1:
+            found.append(
+                f"[{len(found)} files. To find or count something inside them, do not read them one "
+                "by one: call find again with text.]"
+            )
+        if stopped:
+            found.append(
+                f"[Stopped at {stopped}, so this list is not complete. Narrow the search: use a "
+                "smaller folder in path, a name pattern in files, or a more exact and simple text.]"
+            )
+        if skipped["secret"]:
+            found.append(
+                f"[Did not look inside {count_files(skipped['secret'])} that can hold secrets. Search never "
+                "shows their content. Do not try another way. Tell the user.]"
+            )
+        if skipped["large"]:
+            found.append(f"[Did not look inside {count_files(skipped['large'])} over 5 MB.]")
+        return "\n".join(found)
+
+    def _search(self, place, files, pattern, skipped):
+        """Give the results one by one, so that a limit can stop the work at any time."""
+        folder = place if place.is_dir() else place.parent
+        globs = {files, files.replace("**/", "")}
+        for file in self._walk(folder) if place.is_dir() else [place]:
             name = os.path.relpath(file, self.folder)
             inside = file.relative_to(folder).as_posix()
-            globs = {files, files.replace("**/", "")}
             if not any(fnmatch.fnmatch(n, g) for n in (inside, name, file.name) for g in globs):
                 continue
             if pattern is None:
-                found.append(name)
-            elif self.private(file, folder):
-                skipped += 1
+                yield name, name
+            elif self.private(file, folder, self.folder):
+                skipped["secret"] += 1
             else:
                 try:
-                    lines = file.read_text().splitlines()
+                    if not file.is_file():
+                        continue  # for example a pipe, which would wait forever
+                    if file.stat().st_size > MAX_SEARCH_FILE:
+                        skipped["large"] += 1
+                        continue
+                    lines = file.read_text(encoding="utf-8").splitlines()
                 except (OSError, UnicodeDecodeError):
                     continue  # not a readable text file
-                found += [
-                    f"{name}:{n}: {line[:300]}"
-                    for n, line in enumerate(lines, 1)
-                    if pattern.search(line)
-                ]
-            if len(found) > MAX_MATCHES:
-                found = found[:MAX_MATCHES] + ["[More matches exist. Use a narrower search.]"]
-                break
-        if skipped:
-            found.append(f"[Did not look inside {skipped} files that can hold secrets.]")
-        return shorten("\n".join(found)) or "No matches. Try a shorter pattern or another folder."
+                for n, line in enumerate(lines, 1):
+                    if pattern.search(line):
+                        yield name, f"{name}:{n}: {line[:300]}"
 
     def _path(self, path):
         return (self.folder / Path(path).expanduser()).resolve()

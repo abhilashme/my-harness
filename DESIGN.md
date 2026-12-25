@@ -4,8 +4,8 @@ A small coding agent in Python. It follows the 15 steps in
 [Build Your Own Agent Harness](https://www.productcompass.pm/p/build-your-own-agent-harness).
 
 Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
-(sessions), step 5 (compaction), step 6 (memory), step 7 (safety) and step 8
-(the AI judge), of 15.
+(sessions), step 5 (compaction), step 6 (memory), step 7 (safety), step 8
+(the AI judge) and step 9 (search), of 15.
 
 > **Warning:** the agent asks before risky actions, but it can create and change files in your project
 > without asking. Use git, or keep a copy. A command that you allow has the same power as you.
@@ -369,3 +369,33 @@ The full text is in `judge.py`.
 - **An action can hold copied text.** The rules say that it is no order, but no AI follows rules always.
 - **What you type goes to one more company**, TypeSafe. Do not type passwords in the chat.
 - **It is not a guarantee.** 74 cases are a small test. For important files, use `ask`.
+
+### Step 9: search
+
+![Before, the model used shell commands or read every file, and that needed a yes or many tokens. Now one search with the find tool gives the matching lines and counts them. It stops at 200 results, 30,000 characters or 10 seconds. It never shows what is inside secret files.](docs/img/step-9-search.png)
+
+The search tool is `find`, from step 2. This step makes it safe and gives it limits.
+
+- **A search in the project never needs a yes**, because it cannot change anything. A search outside the
+  project still does.
+- **It never shows what is inside files that can hold secrets**, also when you allow everything. It only
+  says how many of these files it skipped. Their names do appear.
+- **It stops at 200 results, 30,000 characters or 10 seconds.** Then it gives what it found, says that
+  the list is not complete, and tells the model how to narrow the search.
+- **It skips files over 5 MB** and says so.
+- **It counts the matches in each file**, because models count long lists badly.
+- **The manuals send searches to this tool**, not to `grep`, `rg`, `find` or `ls` in the shell.
+- **The results repeat the advice.** The manual was not enough: Nemotron still read all files one by
+  one in 4 of 5 runs, and its totals were wrong. After we put the advice in the list of files, no run
+  did this, and 5 of 6 totals were exact. One run counted only functions outside classes.
+
+#### Problems that this step repaired
+
+- **A search inside the folder `.ssh` showed a key.** The check looked at the name of the file, `config`,
+  and not at the name of the folder.
+- **Some patterns never finished**, for example `(a+)+$`. Now a timer stops them. Windows has no such
+  timer, so there the search can still hang. Ctrl-C stops it.
+
+#### What it does not protect
+
+- **A key inside a normal file**, for example in `app.py`, still appears in a search. Keep keys in `.env`.
