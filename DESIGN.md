@@ -202,7 +202,8 @@ Our Postgres version is 16
 - **The index goes into the instructions of every new session.** It stays fixed during the session,
   like the rest of the instructions. The agent opens a whole note only when it needs it.
 - **The memory has its own tools:** `remember`, `recall` and `forget`. The program can then check
-  each change. It cannot check what the model does to these files with `bash` or `write`.
+  each change. Since step 7, the other tools need
+  a yes to reach these files.
 - **The program makes the model merge.** The model must see a note before it replaces or deletes it.
   Before a new topic, it must look at the existing ones. In our first test, Nemotron made a second
   note about the same database.
@@ -210,12 +211,12 @@ Our Postgres version is 16
   user typed these words in this chat, and that they are not only a question. In a test, we only
   asked which database we use. Nemotron read this document, took the Postgres example from it, and
   saved it as a fact about another project. The check cannot see if the rest of the note is right.
-- **The instructions say to stay in the project folder.** This is only text. The agent can still read
-  every file that your user account can read, until the permission step.
+- **The instructions say to stay in the project folder.** This is only text. Step 7 adds the
+  real check: the agent must ask before it opens a file outside the project.
 - **A decision is not a task.** We first told Nemotron only "We decided: Postgres, not SQLite". It
   installed software, started a database server and changed a system file. The instructions now
   forbid this, but they are no guarantee: in one of eight later runs, it still changed a file.
-  Step 7 limits the damage.
+  Step 7 limits the damage: it must ask before it installs or starts something.
 - **What to save is the model's choice.** The rules are text, so a model can still break them. Each
   save shows on the screen as `-> remember`.
 
@@ -269,7 +270,7 @@ Our Postgres version is 16
   the `--allow` text. Only commands can be allowed in advance, not files outside the project.
 - **`--allow "pytest"` compares whole words.** It covers `pytest -q`, but not `pytest-x`, and not the
   second part of `pytest; rm x`. It does not check the files that the command gets.
-- **We tested the gate with 168,061 random commands.** It called 25,861 of them safe. We ran these, and
+- **We tested the gate with 168,094 random commands.** It called 25,861 of them safe. We ran these, and
   none changed a file or showed a secret.
 
 #### What it does not protect
