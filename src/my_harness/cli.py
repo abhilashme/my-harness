@@ -12,10 +12,10 @@ except ImportError:  # Windows
 from .compaction import MIN_LIMIT
 from .context import (
     memory_news,
-    model_tip,
     news_after_resume,
     read_project_instructions,
     report,
+    tip,
     write_instructions,
 )
 from .cost import describe as describe_cost
@@ -48,6 +48,7 @@ from .tools import Tools
 HELP = """/model [name]         change the model, for example /model haiku. Without a name: show a list
 /effort [level]       how long the model thinks: low, medium, high, xhigh, max or normal
 /cost                 show what this session cost until now
+/chats                list your saved chats in this folder
 /compact              replace the chat with a summary now
 /compact-at [tokens]  show or change the size at which that happens on its own
 /goal <text>          work alone until a check and a reviewer say done. Add --verify "pytest -q"
@@ -403,12 +404,12 @@ def chat(agent, memory, gate, reach, lists):
 
 
 def run_typed(agent, text, chat=True):
-    """Run what the user typed. If they want another model, show how."""
-    tip = model_tip(text, chat)
-    if not tip:
+    """Run what the user typed. If they want another model or an old chat, show how."""
+    lines = tip(text, chat)
+    if not lines:
         return agent.run_turn(text)
-    show_notice(tip[0])
-    return agent.run_turn(f"{text}\n\n{tip[1]}", typed=text)
+    show_notice(lines[0])
+    return agent.run_turn(f"{text}\n\n{lines[1]}", typed=text)
 
 
 def start_goal(line, reach):
@@ -441,6 +442,18 @@ def change_effort(agent, value):
         print(f"Not changed. Use one of these: {', '.join(EFFORTS)}, normal.")
     now = getattr(agent.client, "effort", None)
     print(f"Effort: {now or 'normal (the model decides)'}")
+
+
+def show_chats(agent):
+    files = saved_sessions(".")
+    if not files:
+        print("No saved chats in this folder yet.")
+        return
+    print("Your saved chats in this folder, the newest first:")
+    for number, file in enumerate(files[:20], 1):
+        here = "  (this chat)" if agent.session and file == agent.session.path else ""
+        print(f"{number:>3}  {visible(describe(file))}{here}")
+    print("To open one, type /exit. Then run: my-harness -r")
 
 
 def show_cost(client):
@@ -574,6 +587,8 @@ def command(agent, line, memory, gate):
     name, _, value = line.partition(" ")
     if name == "/model":
         change_model(agent, value.strip())
+    elif name == "/chats":
+        show_chats(agent)
     elif name == "/effort":
         change_effort(agent, value.strip().lower())
     elif name == "/cost":

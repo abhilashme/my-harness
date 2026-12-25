@@ -642,3 +642,9 @@ A user typed `/model nemo`. The program accepted it without a check, so each mes
   no prices.
 - `openrouter/auto` lets OpenRouter choose a model for each task. We do not use it as the default: the price is
   not known before. Three times "say hi" cost between $0.00002 and $0.0003.
+
+#### Later addition: `/chats`
+
+A user asked for the chats, and the agent listed text files of the project. The saved chats are in the home
+folder, so the model cannot see them, and no chat command showed them. Now `/chats` lists them, and the
+program names this command when you ask for old chats in normal words. To open one, use `my-harness -r`.

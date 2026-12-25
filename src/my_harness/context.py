@@ -100,19 +100,35 @@ def model_wish(text):
     return "" if re.search(other, text, re.IGNORECASE) else None
 
 
-def model_tip(text, chat=True):
+def chats_wish(text):
+    """Does the user ask for the saved chats? The model cannot see them, and searches in the files."""
+    if len(text) > 200:
+        return False
+    whole = r"\W*(?:(?:please|list|show|see|open|me|the|all|my|of) )*chats?\W*"
+    part = r"\b(?:my|previous|past|saved|earlier|older|old|last)\s(?:\w+\s)?(?:chats?|conversations?|sessions?)\b"
+    return bool(re.fullmatch(whole, text, re.IGNORECASE) or re.search(part, text, re.IGNORECASE))
+
+
+def tip(text, chat=True):
     """Return a line for the user and a line for the model, or None if the text is about other things."""
     wish = model_wish(text)
-    if wish is None:
+    if wish is not None:
+        way = f"{'/model' if chat else '--model'} {wish or 'haiku'}"
+        where = "" if wish else " (or another name). /model alone shows a list"
+        shown = f"[To change the model, {'type' if chat else 'start with'}: {way}{where}]"
+        want = "you to run as another model: you cannot switch, but the user can"
+        how = f"they can {'type' if chat else 'start the program with'} {way}{where}"
+    elif chats_wish(text):
+        way = "type: /chats" if chat else "run: my-harness -r"
+        shown = f"[To see your saved chats, {way}]"
+        want = "their saved chats with you: you cannot see them, and they are not in the project's files"
+        how = f"they can {way}"
+    else:
         return None
-    way = f"{'/model' if chat else '--model'} {wish or 'haiku'}"
-    where = "" if wish else " (or another name). /model alone shows a list"
     return (
-        f"[To change the model, {'type' if chat else 'start with'}: {way}{where}]",
-        "[This line comes from the program. If the user wants you to run as another model: you cannot "
-        f"switch, but the user can. Use no tools, and answer only that they can "
-        f"{'type' if chat else 'start the program with'} {way}{where}. If the text is about "
-        "something else, ignore this line.]",
+        shown,
+        f"[This line comes from the program. If the user wants {want}. Use no tools, and answer only "
+        f"that {how}. If the text is about something else, ignore this line.]",
     )
 
 
