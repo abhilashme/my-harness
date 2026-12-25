@@ -24,6 +24,7 @@ from .provider import DEFAULT_MODEL, JUDGE_MODEL, WEB_SEARCH, HarnessError, conn
 from .question import Question
 from .safety import MODES, Gate, clean, private, visible
 from .sessions import Session, describe, saved_sessions
+from .subagent import Subagents
 from .tools import Tools
 
 HELP = """/model [name]         show or change the model
@@ -83,6 +84,13 @@ def main():
             agent.log_typed(answer)
             memory.heard.append(answer)
 
+        helpers = Subagents(
+            ".",
+            lambda: agent,
+            lambda call: show_call(call, "   subagent "),
+            lambda tokens: show_usage(tokens, "   subagent"),
+            lambda text: show_notice(f"subagent {text}"),
+        )
         question = Question(read_answer if somebody_there else None, show_text, heard)
         agents_md = read_project_instructions(".")
         memory = Memory(".")
@@ -96,7 +104,7 @@ def main():
             client,
             model,
             session.about["instructions"],
-            Tools(private=private).menu | memory.menu | question.menu,
+            Tools(private=private).menu | memory.menu | question.menu | helpers.menu,
             [WEB_SEARCH] if args.web else [],
             show_call,
             show_usage,
@@ -153,14 +161,14 @@ def find_session(args):
     return Session.load(files[int(choice) - 1])
 
 
-def show_call(call):
+def show_call(call, who=""):
     """Show each action on stderr, so stdout holds only the answer."""
     if call["name"] == "ask":
         return  # the question itself appears on the screen
     details = visible(json.dumps(call["input"], ensure_ascii=False))
     if len(details) > 150:
         details = f"{details[:150]} [and {len(details) - 150:,} more characters]"
-    print(f"-> {visible(call['name'])} {details}", file=sys.stderr, flush=True)
+    print(f"{who}-> {visible(call['name'])} {details}", file=sys.stderr, flush=True)
 
 
 def show_text(text):
@@ -196,9 +204,9 @@ def ask_user(action, reasons):
             return False
 
 
-def show_usage(tokens):
+def show_usage(tokens, who=""):
     print(
-        f"   [tokens: {tokens['sent']:,} sent, {tokens['cached']:,} of them cached, "
+        f"{who}   [tokens: {tokens['sent']:,} sent, {tokens['cached']:,} of them cached, "
         f"{tokens['received']:,} received]",
         file=sys.stderr,
         flush=True,

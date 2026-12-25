@@ -91,8 +91,8 @@ GIT = {
 }
 SEARCH = re.compile(r"\b(?:grep|rg|find)\b")
 USE_FIND = " To search or count in the project, use the find tool with text. It needs no yes."
-# They reach only the memory, which has its own checks, and the user.
-NO_FILES = {"remember", "recall", "forget", "ask"}
+# They reach only the memory, which has its own checks, the user, or a helper that can only read.
+NO_FILES = {"remember", "recall", "forget", "ask", "subagent"}
 
 
 class Unclear(Exception):
@@ -346,7 +346,12 @@ class Gate:
         if name in VERSIONS and rest == ["--version"]:
             return None
         if patterns:
-            return f"'{name}' gets a pattern such as *, which can match any file."
+            try:
+                rest = [name for word in rest for name in expand(word, folders)]
+            except Unclear as error:
+                return f"'{name}' gets a pattern. {error}"
+            if set(name) & set("*?["):
+                return "The name of the command is a pattern."
         if name == "cd":
             if len(rest) != 1 or rest[0].startswith("-"):
                 return "This cd can leave the project."
@@ -403,6 +408,24 @@ def is_secret(path):
 
 def runs_later(path):
     return any(fnmatch(p.casefold(), pattern) for p in path.parts for pattern in RUN_LATER)
+
+
+def expand(word, folders):
+    """The word itself, and every name that bash can put in its place."""
+    if "[" in word or "**" in word:
+        raise Unclear("I cannot check [ and ** in it.")
+    names = [word]
+    for folder in folders if set(word) & set("*?") else []:
+        start = Path(Path(word).anchor or folder)
+        try:
+            found = list(islice(start.glob(word.lstrip("/")), MAX_FILES))
+        except (OSError, ValueError, NotImplementedError):
+            raise Unclear("I cannot find out what it matches.")
+        if len(found) == MAX_FILES:
+            raise Unclear("It matches too many files.")
+        # A file with the name -o must look like the option -o here, as it does for the command.
+        names += [str(f if Path(word).anchor else f.relative_to(folder)) for f in found]
+    return names
 
 
 def matches(pattern, folder):

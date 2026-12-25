@@ -33,7 +33,7 @@ class Session:
         self.broken_end = False  # the file ends in the middle of a line
 
     @classmethod
-    def new(cls, project, model, instructions, agents_md, memory=""):
+    def new(cls, project, model, instructions, agents_md, memory="", kind="sessions"):
         name = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
         about = {
             "model": model,
@@ -41,7 +41,7 @@ class Session:
             "agents_md": agents_md,
             "memory": memory,
         }
-        return cls(project_folder("sessions", project) / f"{name}.jsonl", about)
+        return cls(project_folder(kind, project) / f"{name}.jsonl", about)
 
     @classmethod
     def load(cls, path):

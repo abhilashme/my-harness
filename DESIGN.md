@@ -5,7 +5,7 @@ A small coding agent in Python. It follows the 15 steps in
 
 Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
 (sessions), step 5 (compaction), step 6 (memory), step 7 (safety), step 8
-(the AI judge), step 9 (search) and step 10 (questions), of 15.
+(the AI judge), step 9 (search), step 10 (questions) and step 11 (subagents), of 15.
 
 > **Warning:** the agent asks before risky actions, but it can create and change files in your project
 > without asking. Use git, or keep a copy. A command that you allow has the same power as you.
@@ -57,6 +57,7 @@ uv run my-harness -p "say hi in three words"
 - `memory.py`: the notes that last between sessions, and `/dream`.
 - `safety.py`: decides which actions need a yes, and makes hidden characters visible.
 - `question.py`: the tool that asks you a question.
+- `subagent.py`: helpers that read a lot and send back a short answer.
 - `judge.py`: the AI judge, and its rules.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
@@ -263,7 +264,7 @@ Our Postgres version is 16
   `Makefile`, `package.json`, `.zshrc` and `AGENTS.md`. The list is `RUN_LATER` in `safety.py`.
 - **Emptying a file**, because that deletes its content.
 - **Commands that hide a part from the check:** `$`, backquotes, `\`, brackets, `>` to a file, `&`, and
-  patterns such as `*`.
+  patterns such as `*` (since step 11, a simple `*` can run).
 - **Everything, if you start the agent in your home folder**, because all of your files are there.
 
 #### Decisions
@@ -423,3 +424,26 @@ The search tool is `find`, from step 2. This step makes it safe and gives it lim
   In 3 of 5 runs, Nemotron then only showed the code and created no file. Now the message says to do the
   work first. After that, 10 of 10 runs created the file and named the choice.
 - **What it does not solve:** the model decides when to ask. It can still guess, or ask too much.
+
+### Step 11: subagents
+
+![The main agent sends one task to a subagent. The subagent starts with an empty conversation, reads many files, and sends back only a short answer. The main conversation stays small.](docs/img/step-11-subagent.png)
+
+- **A subagent is the same loop with a new, empty conversation.** All that it reads stays there. Only its
+  final answer comes back, so the main conversation stays small.
+- **It cannot see your chat, your memory or `AGENTS.md`.** So the manual tells the main agent to write
+  every path and fact into the task.
+- **It has three tools: `read`, `find` and `bash`.** With `bash`, only commands that only read run. It has
+  no tool to write, to ask you, or to start another subagent.
+- **Nothing gives it more rights.** `--permissions all`, `--allow` and the judge do not count for it.
+- **It has its own log** in `subagents/`, next to `sessions/`. So `my-harness -c` never opens the chat of a
+  subagent. The log names the main chat that started it.
+- **You see its work**: its lines start with `subagent`.
+- **Commands with `*` can now run without a question**, for example `wc -l src/*.py`. The program finds
+  the files that `*` stands for now, and checks each one. One secret file, or a file whose name looks
+  like an option, is enough to stop it. `[` and `**` still need a yes.
+- **What we learned:** a refusal must say what works. Nemotron tried `xargs`, was refused, and then
+  counted file by file. Once it added the numbers itself and gave wrong parts. Now the refusal shows
+  the right command. After that, 8 of 8 runs gave the right total.
+- **What it does not solve:** a subagent costs extra requests, so it is a bad choice for one quick search.
+  A vague task gives a vague answer: "the agent's code" meant one file to one run, and all files to others.

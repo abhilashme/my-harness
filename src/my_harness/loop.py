@@ -192,7 +192,7 @@ class Agent:
 
     def _only_asked(self, answer, used):
         """Is this answer just a question, before any work? A longer answer can end with an offer."""
-        return "?" in answer and len(answer) <= SHORT_ANSWER and used <= {"find", "read", "recall"}
+        return "?" in answer and len(answer) <= SHORT_ANSWER and used <= {"find", "read", "recall", "subagent"}
 
     def _loop(self, task):
         used = set()  # the tools that ran for this task

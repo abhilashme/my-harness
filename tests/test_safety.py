@@ -43,6 +43,8 @@ grep -n 'a$b;c' app.py > /dev/null
 find . -name "*.py" -not -path "./src/*" -maxdepth 2
 cd src && ls
 git status --short
+wc -l *.py
+echo *
 git log --oneline -5
 git diff HEAD~1 -- app.py
 git show HEAD:app.py
@@ -104,6 +106,13 @@ cat .env
 cat ./src/../.env
 cat ".e"nv
 cat .e*
+cat inno*
+cat link/*
+cat ../*.txt
+l* app.py
+cat [a]pp.py
+cat **/app.py
+sort *
 cat innocent.txt
 cat link/outside.txt
 cat ../outside.txt
@@ -328,3 +337,10 @@ def test_a_refused_search_points_to_the_find_tool():
         with pytest.raises(ToolError) as error:
             gate({"name": "bash", "input": {"command": "rm app.py"}})
         assert "find tool" not in str(error.value)
+
+
+def test_a_file_name_that_is_an_option_is_not_safe(project):
+    assert not reasons("bash", command="sort *.py")
+    (project / "-oapp.py").write_text("")
+    assert "option" in reasons("bash", command="sort *.py")[0]
+    assert not reasons("bash", command="cat app*")

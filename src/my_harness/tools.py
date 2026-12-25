@@ -82,7 +82,7 @@ EDIT = manual(
 BASH = manual(
     "bash",
     "Run a bash command and return its output. Simple commands that only read run at once. All "
-    "others need a yes from the user, also those with $, > or a pattern such as *. Every command "
+    "others need a yes from the user, also those with $ or >. Every command "
     "starts in the project folder, and nobody can type input. Use it to run programs and tests. Do "
     "not use it for files: use read, edit and write. Do not search with grep, rg, find or ls: use "
     "the find tool.",

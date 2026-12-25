@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.g{display:grid;grid-template-columns:1fr 250px 1fr;gap:0;margin-top:36px;align-items:stretch}
+.box{border-radius:16px;padding:26px 28px}
+.main{background:#d7f0e6}.help{background:#ffe7ae}
+.box h2{margin:0 0 4px;font-size:30px}.box p{margin:0 0 18px}
+.line{background:#fff;border-radius:10px;padding:13px 18px;margin-top:12px}
+.small{padding:9px 18px;font-size:21px}
+.mid{display:flex;flex-direction:column;justify-content:space-around;align-items:center;text-align:center}
+.mid svg{display:block;margin:8px auto 0}
+.cmd{color:#a4531d}
+.why{display:grid;grid-template-columns:1fr 1fr 1fr;gap:28px;margin-top:32px}
+</style>
+<h1>Your agent sends a helper to read</h1>
+<div class="sub">The helper is called a subagent. It reads a lot and sends back one short answer.</div>
+<div class="g">
+ <div class="box main"><h2>Main agent</h2><p>Its conversation stays small.</p>
+  <div class="line"><strong>You:</strong> How many lines of code?</div>
+  <div class="line"><strong>Task for the subagent:</strong><br>Count the lines in <span class="cmd">src/my_harness/*.py</span></div>
+  <div class="line"><strong>Answer that comes back:</strong><br>2,662 lines</div></div>
+ <div class="mid">
+  <div><strong>One full task</strong><svg class="orange" width="150" height="50" viewBox="0 0 150 50"><path d="M8 25H140M124 10 140 25 124 40"/></svg></div>
+  <div><strong>Only the answer</strong><svg class="orange" width="150" height="50" viewBox="0 0 150 50"><path d="M142 25H10M26 10 10 25 26 40"/></svg></div></div>
+ <div class="box help"><h2>Subagent</h2><p>It starts with an empty conversation.</p>
+  <div class="line small">Search the folder</div><div class="line small">Read file 1</div><div class="line small">Read file 2</div><div class="line small">Run a command that counts</div>
+  <div class="line small"><strong>All this text stays here</strong></div></div>
+</div>
+<div class="why"><div class="card"><strong>It can only read</strong><br>It is refused if it tries to write or delete.</div><div class="card"><strong>It cannot see your chat</strong><br>The task must hold every path and fact.</div><div class="card"><strong>It has its own log</strong><br>You can look up later what it did.</div></div>
