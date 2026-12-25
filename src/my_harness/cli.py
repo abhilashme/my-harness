@@ -17,6 +17,7 @@ from .context import (
     report,
     write_instructions,
 )
+from .goal import MAX_COST, MAX_TURNS, USAGE, Goal, add_options, read_goal
 from .judge import judge
 from .loop import Agent
 from .memory import Memory, dream
@@ -30,6 +31,7 @@ from .tools import Tools
 HELP = """/model [name]         show or change the model
 /compact              replace the chat with a summary now
 /compact-at [tokens]  show or change the size at which that happens on its own
+/goal <text>          work alone until a check and a reviewer say done. Add --verify "pytest -q"
 /dream                tidy the memory: merge notes and drop old facts
 /permissions [mode]   who decides about risky actions: ask (you), judge (an AI) or all (nobody)
 /context              show what fills the context window
@@ -40,7 +42,12 @@ Ctrl-C         stop the current turn"""
 
 def main():
     parser = argparse.ArgumentParser(prog="my-harness", description="A small coding agent.")
-    parser.add_argument("-p", metavar="TASK", help="run one task, print the answer and exit")
+    work = parser.add_mutually_exclusive_group()
+    work.add_argument("-p", metavar="TASK", help="run one task, print the answer and exit")
+    work.add_argument(
+        "--goal", metavar="GOAL", help="work alone until --verify and a reviewer say done, then exit"
+    )
+    add_options(parser)
     parser.add_argument("--model", help=f"default: {DEFAULT_MODEL}")
     resume = parser.add_mutually_exclusive_group()
     resume.add_argument("-c", action="store_true", help="continue the last chat in this folder")
@@ -73,8 +80,13 @@ def main():
         parser.error(f"--compact-at must be {MIN_LIMIT} or more")
     if args.p is not None and not args.p.strip():
         parser.error("-p needs a task, for example: -p \"say hi\"")
+    if args.goal is not None and not args.goal.strip():
+        parser.error('--goal needs a goal, for example: --goal "Fix the tests" --verify "pytest -q"')
+    if args.goal is None and args.verify:
+        parser.error("--verify works only with --goal. In a chat, type it after /goal")
+    headless = args.p is not None or args.goal is not None
     try:
-        somebody_there = args.p is None and sys.stdin.isatty()
+        somebody_there = not headless and sys.stdin.isatty()
         gate = Gate(".", args.allow, ask_user if somebody_there else None, show_notice)
         gate.mode = args.permissions
         client = connect()
@@ -91,6 +103,7 @@ def main():
             lambda tokens: show_usage(tokens, "   subagent"),
             lambda text: show_notice(f"subagent {text}"),
         )
+        tools = Tools(private=private)
         question = Question(read_answer if somebody_there else None, show_text, heard)
         agents_md = read_project_instructions(".")
         memory = Memory(".")
@@ -104,7 +117,7 @@ def main():
             client,
             model,
             session.about["instructions"],
-            Tools(private=private).menu | memory.menu | question.menu | helpers.menu,
+            tools.menu | memory.menu | question.menu | helpers.menu,
             [WEB_SEARCH] if args.web else [],
             show_call,
             show_usage,
@@ -123,8 +136,28 @@ def main():
             )
             agent.resume(news)
             print(f"Continuing: {old.about.get('title', '')[:60]}", file=sys.stderr)
+
+        def reach(goal, options):
+            """Work on a goal. Nobody waits at the screen, so nothing may ask."""
+            memory.heard.append(goal)
+            before = gate.ask, question.read, agent.alone
+            gate.ask, question.read, agent.alone = None, None, True
+            gate.approve(options.verify)
+            try:
+                turns = options.max_turns or args.max_turns or MAX_TURNS
+                cost = options.max_cost or args.max_cost or MAX_COST
+                mode = Goal(agent, tools.run, helpers.start, show_notice, turns, cost)
+                return mode.work(goal, options.verify)
+            finally:
+                gate.approve(None)
+                gate.ask, question.read, agent.alone = before
+
+        if args.goal is not None:
+            report = reach(args.goal, args)
+            print(clean(report.text))
+            sys.exit(0 if report.done else 1)
         if args.p is None:
-            chat(agent, memory, gate)
+            chat(agent, memory, gate, reach)
         else:
             memory.heard.append(args.p)
             print(clean(agent.run_turn(args.p)))
@@ -148,8 +181,8 @@ def find_session(args):
         if len(matches) != 1:
             raise HarnessError(f"{len(matches)} chats match '{args.r}'. Use -r alone for a list.")
         return Session.load(matches[0])
-    if args.p is not None:
-        raise HarnessError("With -p, use -c, or give -r the ID of a chat.")
+    if args.p is not None or args.goal is not None:
+        raise HarnessError("With -p or --goal, use -c, or give -r the ID of a chat.")
     for number, file in enumerate(files[:20], 1):
         print(f"{number:>3}  {describe(file)}")
     try:
@@ -217,7 +250,7 @@ def show_notice(text):
     print(f"   {text}", file=sys.stderr, flush=True)
 
 
-def chat(agent, memory, gate):
+def chat(agent, memory, gate, reach):
     print(f"Model: {agent.model}. Type /help for commands.")
     print(f"Folder: {visible(str(gate.folder))}. The agent works and searches here.")
     print(f"Permissions: {gate.mode} ({MODES[gate.mode]}). To change this, type /permissions.")
@@ -235,7 +268,9 @@ def chat(agent, memory, gate):
         if line == "/exit":
             break
         try:
-            if line.startswith("/"):
+            if line == "/goal" or line.startswith("/goal "):
+                start_goal(line[5:], reach)
+            elif line.startswith("/"):
                 command(agent, line, memory, gate)
             else:
                 memory.heard.append(line)
@@ -246,6 +281,18 @@ def chat(agent, memory, gate):
             print(error)
     if agent.messages:
         print("Chat saved. To continue it, run: my-harness -c")
+
+
+def start_goal(line, reach):
+    try:
+        goal, options = read_goal(line)
+    except ValueError as error:
+        print(f"Not started. {error}\n{USAGE}")
+        return
+    if not options.verify:
+        print("There is no --verify, so only the reviewer checks the work.")
+    print("The agent works alone now and asks nothing. To stop it, press Ctrl-C.")
+    print(clean(reach(goal, options).text))
 
 
 def set_limit(agent, value):

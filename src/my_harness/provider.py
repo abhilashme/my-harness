@@ -31,6 +31,10 @@ class HarnessError(Exception):
     """A problem to show the user as a plain message, not a crash."""
 
 
+class Unfinished(HarnessError):
+    """The model stopped without an answer, but it can continue."""
+
+
 class NotSupported(HarnessError):
     """The provider does not offer Anthropic's compaction for this model."""
 
@@ -43,6 +47,25 @@ def connect():
     # The library also picks up ANTHROPIC_API_KEY. Do not send that key to OpenRouter.
     client.api_key = None
     return client
+
+
+def spent(client):
+    """The dollars that all requests of this program cost until now."""
+    return getattr(client, "spent", 0)
+
+
+def check_budget(client):
+    """Stop before a request if the money is gone. One last request can go a little over it."""
+    budget = getattr(client, "budget", None)
+    if budget is not None and spent(client) >= budget:
+        raise HarnessError("Stopped at the spending limit.")
+
+
+def pay(client, cost):
+    if cost is None:
+        client.no_price = True
+    else:
+        client.spent = spent(client) + cost
 
 
 def has_summary_block(messages):
@@ -75,8 +98,11 @@ def ask_model(
         request["system"] = instructions
     if tools:
         request["tools"] = tools
+    check_budget(client)
     try:
-        return client.messages.create(**request)
+        reply = client.messages.create(**request)
+        pay(client, getattr(reply.usage, "cost", None))
+        return reply
     except anthropic.AuthenticationError:
         raise HarnessError(f"OpenRouter refused the API key. Check {KEY_VARIABLE}.")
     except anthropic.RateLimitError as error:
@@ -108,11 +134,13 @@ def ask_model(
 
 def decide(client, model, state, question):
     """Ask a decision model to pick one answer. Return the answer and its probabilities."""
+    check_budget(client)
     body = {"model": model, "state": state, "questions": {"answer": question}}
     try:
         reply = client.post("/v1/decisions", cast_to=object, body=body, options={"timeout": 30})
     except anthropic.APIError as error:
         raise HarnessError(f"{model} gave no decision: {error}")
+    pay(client, (reply.get("usage") or {}).get("cost"))
     answer = reply["answers"]["answer"]
     return answer["choice"], answer["probabilities"]
 

@@ -3,7 +3,7 @@
 import json
 
 from .compaction import SMALL_CHAT, continue_task, default_limit, summarize, without_block
-from .provider import HarnessError, ask_model, context_window
+from .provider import Unfinished, ask_model, context_window
 from .question import NOBODY
 from .tools import ToolError, check_inputs
 
@@ -88,14 +88,18 @@ class Agent:
         if self.session:
             self.session.save(self.messages, self.model)
 
-    def run_turn(self, task):
-        """Run one task to its end and return the model's answer."""
+    def run_turn(self, task, typed=""):
+        """Run one task to its end and return the model's answer.
+
+        typed is what the user typed: by default the task itself, and None for nothing.
+        """
+        typed = task if typed == "" else typed
         if self.model != self.told_model:
             self._use_plain_summary()
         start, compactions = len(self.messages), self.compactions
         self.summarized = False
         if self.session:
-            self.session.about.setdefault("title", task)
+            self.session.about.setdefault("title", typed or task)
         told_before, notes_before = self.told_model, self.notes
         notes = list(self.notes)
         if self.model != self.told_model:
@@ -103,7 +107,8 @@ class Agent:
             notes.append(f"[The model is now {self.model}.]")
             self.told_model = self.model
         self.notes = []
-        self.log_typed(task)
+        if typed is not None:
+            self.log_typed(typed)
         try:
             self._add("user", "\n\n".join([*notes, task]))
             return self._loop(task)
@@ -111,7 +116,8 @@ class Agent:
             if len(self.messages) == start + 1 and self.compactions == compactions:
                 del self.messages[start:]  # nothing happened yet, so forget the task
                 self.told_model, self.notes = told_before, notes_before
-                self.log_typed(None)
+                if typed is not None:
+                    self.log_typed(None)
                 self._save()
             else:
                 # Tools ran. Keep them, so the model knows what it already changed.
@@ -206,7 +212,7 @@ class Agent:
             )
             self._count(reply.usage)
             if not reply.content:
-                raise HarnessError("The model sent an empty reply. Try again.")
+                raise Unfinished("The model sent an empty reply. Try again.")
             # Keep the reply exactly as it came back.
             blocks = [block.to_dict() for block in reply.content]
             self._add("assistant", blocks)
@@ -234,7 +240,7 @@ class Agent:
                 for call in calls[len(results) :]:
                     results.append(result(call, "The user stopped this call.", failed=True))
                 self._add("user", results)
-        raise HarnessError(f"Stopped after {MAX_TRIPS} trips without a final answer.")
+        raise Unfinished(f"Stopped after {MAX_TRIPS} trips without a final answer.")
 
     def _count(self, usage):
         tokens = count_tokens(usage)

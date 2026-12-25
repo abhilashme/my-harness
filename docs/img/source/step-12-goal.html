@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.task{background:#d9793b;color:#fff;border-radius:16px;padding:20px 28px;font-weight:700;text-align:center;margin-top:34px}
+.g{display:grid;grid-template-columns:1fr 70px 1fr 70px 1fr 70px 1fr;margin-top:32px;align-items:stretch}
+.box{border-radius:16px;padding:24px 24px}
+.a{background:#ffe7ae}.b{background:#fff}.c{background:#fff}.d{background:#d7f0e6}
+.box h2{margin:0 0 8px;font-size:28px}.box p{margin:0}
+.ar{display:flex;align-items:center;justify-content:center}
+.back{background:#ffe7ae;border-radius:16px;margin-top:18px;padding:20px 28px;display:flex;align-items:center;gap:26px}
+.why{display:grid;grid-template-columns:1fr 1fr 1fr;gap:28px;margin-top:32px}
+.cmd{color:#a4531d}
+</style>
+<h1>Your agent works alone until it is really done</h1>
+<div class="sub">The agent may say "done". Your check and a reviewer decide if it is true.</div>
+<div class="task">Your goal: "Write an add function with a passing test"</div>
+<div class="g">
+ <div class="box a"><h2>1. Work</h2><p>The agent writes the code. Then it says <span class="cmd">GOAL DONE</span> and gives evidence.</p></div>
+ <div class="ar"><svg class="orange" width="50" height="50" viewBox="0 0 50 50"><path d="M6 25H42M28 10 43 25 28 40"/></svg></div>
+ <div class="box b"><h2>2. Your check</h2><p>The program runs <span class="cmd">pytest -q</span>. It must pass.</p></div>
+ <div class="ar"><svg class="orange" width="50" height="50" viewBox="0 0 50 50"><path d="M6 25H42M28 10 43 25 28 40"/></svg></div>
+ <div class="box c"><h2>3. Reviewer</h2><p>A new subagent reads the files. It trusts nothing.</p></div>
+ <div class="ar"><svg class="orange" width="50" height="50" viewBox="0 0 50 50"><path d="M6 25H42M28 10 43 25 28 40"/></svg></div>
+ <div class="box d"><h2>Done</h2><p>Only if both say yes.</p></div>
+</div>
+<div class="back"><svg class="orange" width="90" height="60" viewBox="0 0 90 60"><path d="M82 50H20V10M6 24 20 8 34 24"/></svg><div><strong>Something failed?</strong> The agent gets the reason and works again.</div></div>
+<div class="why"><div class="card"><strong>Limit for turns</strong><br>It stops after 10 turns.</div><div class="card"><strong>Limit for money</strong><br>It stops at $0.50.</div><div class="card"><strong>Honest end</strong><br>At a limit, it says: not done.</div></div>

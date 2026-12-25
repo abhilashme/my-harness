@@ -225,7 +225,11 @@ class Tools:
         return f"Replaced {count} match{'es' if count > 1 else ''} in {path}."
 
     def bash(self, command, timeout=120):
-        timeout = min(timeout, MAX_TIMEOUT)
+        text, code = self.run(command, min(timeout, MAX_TIMEOUT))
+        return text if code == 0 else f"{text}\n[Exit code {code}]"
+
+    def run(self, command, timeout):
+        """Run a command and return its output and its exit code."""
         # Commands do not need the API key, so they do not get it.
         env = {k: v for k, v in os.environ.items() if k != KEY_VARIABLE}
         process = subprocess.Popen(
@@ -249,7 +253,7 @@ class Tools:
             self._stop(process)
             raise
         text = shorten(output.decode(errors="replace").rstrip()) or "[No output]"
-        return text if process.returncode == 0 else f"{text}\n[Exit code {process.returncode}]"
+        return text, process.returncode
 
     def find(self, files="*", text=None, path="."):
         place = self._path(path)

@@ -72,16 +72,27 @@ class Subagents:
     def run(self, task):
         if not task.strip():
             raise ToolError("The task is empty. Write a complete task.")
+        agent = self.start(RULES)
+        try:
+            answer = agent.run_turn(task)
+        except HarnessError as error:
+            raise ToolError(f"The subagent stopped without an answer: {error}")
+        if not answer.strip():
+            raise ToolError("The subagent gave an empty answer. Do the task yourself.")
+        return shorten(answer)
+
+    def start(self, rules):
+        """Make a subagent with an empty conversation."""
         main = self.get_main()
         instructions = (
-            f"{RULES}\n\nSystem: {platform.system()}. Folder: {self.folder}. "
+            f"{rules}\n\nSystem: {platform.system()}. Folder: {self.folder}. "
             f"Date: {date.today().isoformat()}. Model: {main.model}."
         )
         # An own kind of log, so that -c and -r never open the chat of a subagent.
         session = Session.new(self.folder, main.model, instructions, "", kind="subagents")
         session.about["main_chat"] = main.session.id if main.session else None
         tools = Tools(self.folder, private=private).menu
-        agent = Agent(
+        return Agent(
             main.client,
             main.model,
             instructions,
@@ -92,10 +103,3 @@ class Subagents:
             tell=self.tell,
             gate=read_only(self.folder),
         )
-        try:
-            answer = agent.run_turn(task)
-        except HarnessError as error:
-            raise ToolError(f"The subagent stopped without an answer: {error}")
-        if not answer.strip():
-            raise ToolError("The subagent gave an empty answer. Do the task yourself.")
-        return shorten(answer)

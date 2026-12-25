@@ -109,6 +109,7 @@ class Gate:
         # In the home folder, "inside the project" would mean all of your files.
         self.too_wide = Path.home().resolve().is_relative_to(self.folder)
         self.allowed = [read_rule(rule) for rule in allow]
+        self.approve(None)
         self.ask = ask  # shows the action to the user and returns True for yes. None: nobody there
         self.tell = tell  # shows a refusal, or what the judge said
         self.mode = mode  # one of MODES
@@ -320,7 +321,19 @@ class Gate:
 
     # Commands
 
+    def approve(self, command):
+        """Let the agent run exactly this command, which the user typed. None takes it back."""
+        self.approved, self.exact = command, None
+        try:
+            parts = split_command(command) if command else []
+        except Unclear:
+            return
+        if len(parts) == 1 and not parts[0][1]:
+            self.exact = parts[0][0]  # also as one part of a longer command
+
     def _check_command(self, command):
+        if self.approved and command.strip() == self.approved.strip():
+            return [], []
         notes = strange_letters(command)
         try:
             parts = split_command(command)
@@ -329,7 +342,7 @@ class Gate:
         reasons, ways = list(notes), []
         folders = [self.folder]  # where the command can be. A cd adds a folder
         for words, patterns in parts:
-            if any(words[: len(rule)] == rule for rule in self.allowed):
+            if words == self.exact or any(words[: len(rule)] == rule for rule in self.allowed):
                 continue
             reason = self._check_words(words, patterns, folders)
             if reason:

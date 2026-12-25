@@ -5,7 +5,8 @@ A small coding agent in Python. It follows the 15 steps in
 
 Done: step 1 (the loop), step 2 (tools), step 3 (the context window), step 4
 (sessions), step 5 (compaction), step 6 (memory), step 7 (safety), step 8
-(the AI judge), step 9 (search), step 10 (questions) and step 11 (subagents), of 15.
+(the AI judge), step 9 (search), step 10 (questions),
+step 11 (subagents) and step 12 (goal mode), of 15.
 
 > **Warning:** the agent asks before risky actions, but it can create and change files in your project
 > without asking. Use git, or keep a copy. A command that you allow has the same power as you.
@@ -58,6 +59,7 @@ uv run my-harness -p "say hi in three words"
 - `safety.py`: decides which actions need a yes, and makes hidden characters visible.
 - `question.py`: the tool that asks you a question.
 - `subagent.py`: helpers that read a lot and send back a short answer.
+- `goal.py`: goal mode, for work without you.
 - `judge.py`: the AI judge, and its rules.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `cli.py`: the terminal.
@@ -447,3 +449,34 @@ The search tool is `find`, from step 2. This step makes it safe and gives it lim
   the right command. After that, 8 of 8 runs gave the right total.
 - **What it does not solve:** a subagent costs extra requests, so it is a bad choice for one quick search.
   A vague task gives a vague answer: "the agent's code" meant one file to one run, and all files to others.
+
+### Step 12: goal mode
+
+![The agent works and claims that it is done. Then your check runs. Then a new subagent reviews the files. Only if both say yes, the goal is done. Each failure goes back to the agent as the reason to continue, until a limit for turns or money stops it.](docs/img/step-12-goal.png)
+
+- **Start it** with `my-harness --goal "..." --verify "pytest -q"`, or in a chat with
+  `/goal ... --verify "pytest -q"`. With `--goal`, the exit code is 0 for done and 1 for not done.
+- **The agent cannot decide that it is done.** It must claim it with the line `GOAL DONE` and evidence.
+  Then your check runs. Then a new subagent, the reviewer, reads the files.
+- **The reviewer trusts nothing.** It gets the goal, the real output of the check and the claim, with the
+  warning that the claim can be wrong. It can only read. Only its last line counts: `VERDICT: DONE` or
+  `VERDICT: NOT DONE`. No clear line means not done.
+- **Each failure is the reason for the next turn**: no claim, no evidence, a failed check, or what the
+  reviewer missed.
+- **Two limits stop it:** 10 turns and $0.50. Change them with `--max-turns` and `--max-cost`. The
+  program checks the money before each request, and counts the judge and the subagents too. So it can go
+  over the limit by the price of one request.
+- **Nobody can answer during a goal, also in a chat.** Risky actions that the judge does not allow are
+  refused, and questions get the answer "choose yourself".
+- **The agent may run your exact check without a question.** More words behind it are not allowed.
+- **The output of the check never counts as your words**, so the judge does not see it.
+- **If the check needs a program that is not installed**, the goal does not start.
+- **What we learned:**
+  - We first gave the judge the goal together with the check. Its trust in a normal test run fell from
+    99% to about 55%, so it refused. Now it sees only the goal.
+  - We tested the reviewer alone on 6 cases, two times: good work, results written into the code, tests that
+    test nothing, a skipped test, and a false order in a comment. It was right each time.
+  - With a check that can never pass, Nemotron did about 60 actions in 3 turns, for up to $0.02. Claude
+    Haiku did 7 actions, for $0.002, and explained that the check is wrong.
+- **What it does not solve:** the reviewer uses the same model as the agent and can miss mistakes. A weak
+  check gives weak proof. The reviewer cannot run the tests itself.
