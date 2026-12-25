@@ -20,11 +20,13 @@ from .context import (
 from .goal import MAX_COST, MAX_TURNS, USAGE, Goal, add_options, read_goal
 from .judge import judge
 from .loop import Agent
+from .mcp import Approvals, Servers, explain, server_rule
 from .memory import Memory, dream
 from .provider import DEFAULT_MODEL, JUDGE_MODEL, WEB_SEARCH, HarnessError, connect
 from .question import Question
 from .safety import MODES, Gate, Offer, clean, private, read_rule, visible
 from .sessions import Session, describe, saved_sessions
+from .skills import find_skills, list_skills
 from .subagent import Subagents
 from .tools import Tools
 
@@ -35,6 +37,8 @@ HELP = """/model [name]         show or change the model
 /dream                tidy the memory: merge notes and drop old facts
 /allow [command]      do not ask again for commands that start like this, until you exit
 /permissions [mode]   who decides about risky actions: ask (you), judge (an AI) or all (nobody)
+/skills               list the skills of this project
+/mcp                  list the tools of MCP servers
 /context              show what fills the context window
 /help                 show this list
 /exit                 quit
@@ -86,6 +90,7 @@ def main():
     if args.goal is None and args.verify:
         parser.error("--verify works only with --goal. In a chat, type it after /goal")
     headless = args.p is not None or args.goal is not None
+    servers = Servers(".", show_notice)
     try:
         somebody_there = not headless and sys.stdin.isatty()
         gate = Gate(".", args.allow, ask_user if somebody_there else None, show_notice)
@@ -109,16 +114,19 @@ def main():
         agents_md = read_project_instructions(".")
         memory = Memory(".")
         index = memory.index()
+        skills = list_skills(find_skills(".", show_notice), show_notice)
         old = find_session(args)
+        servers.start(lambda name, config: may_start(name, config, gate, somebody_there))
         model = args.model or (old.model if old else DEFAULT_MODEL)
-        session = old or Session.new(
-            ".", model, write_instructions(".", model, agents_md, index), agents_md, index
-        )
+        instructions = write_instructions(".", model, agents_md, index, skills)
+        session = old or Session.new(".", model, instructions, agents_md, index)
+        if not old:
+            session.about["skills"] = skills
         agent = Agent(
             client,
             model,
             session.about["instructions"],
-            tools.menu | memory.menu | question.menu | helpers.menu,
+            tools.menu | memory.menu | question.menu | helpers.menu | servers.menu,
             [WEB_SEARCH] if args.web else [],
             show_call,
             show_usage,
@@ -133,7 +141,12 @@ def main():
         if old:
             about = old.about
             news = news_after_resume(
-                about.get("agents_md", ""), agents_md, about.get("memory", ""), index
+                about.get("agents_md", ""),
+                agents_md,
+                about.get("memory", ""),
+                index,
+                about.get("skills", ""),
+                skills,
             )
             agent.resume(news)
             print(f"Continuing: {old.about.get('title', '')[:60]}", file=sys.stderr)
@@ -158,7 +171,8 @@ def main():
             print(clean(report.text))
             sys.exit(0 if report.done else 1)
         if args.p is None:
-            chat(agent, memory, gate, reach)
+            lists = {"/skills": skills or "No skills in this project.", "/mcp": servers.report()}
+            chat(agent, memory, gate, reach, lists)
         else:
             memory.heard.append(args.p)
             print(clean(agent.run_turn(args.p)))
@@ -166,6 +180,34 @@ def main():
         sys.exit(str(error))  # prints to stderr, exit code 1
     except KeyboardInterrupt:
         sys.exit(130)
+    finally:
+        servers.stop()
+
+
+def may_start(name, config, gate, somebody_there):
+    """Starting a server runs a program that a file in the project names. So the user decides."""
+    approvals = Approvals(".")
+    code = approvals.code(name, config)
+    if code in approvals.codes or gate.mode == "all" or [server_rule(name)] in gate.allowed:
+        return True
+    if not somebody_there:
+        show_notice(
+            f"[MCP server '{visible(name)}' not started, because nobody is here to say yes. Start a "
+            f"chat to allow it always, or add: --allow {server_rule(name)}]"
+        )
+        return False
+    print(f"\n{explain(name, config)}\n", file=sys.stderr)
+    print("Why I ask: a server is a program, and it can do anything that you can.", file=sys.stderr)
+    answer = choose(
+        [
+            ("Yes, only this time", True),
+            ("Yes, always in this project, until this command changes", "always"),
+            ("No", False),
+        ]
+    )
+    if answer == "always":
+        approvals.add(code)
+    return bool(answer)
 
 
 def find_session(args):
@@ -229,6 +271,11 @@ def ask_user(action, reasons, offers=()):
     choices = [("Yes, only this time", True)]
     choices += [(f"Yes, and do not ask again until I exit: {offer.text}", offer) for offer in offers]
     choices += [("No", False)]
+    return choose(choices)
+
+
+def choose(choices):
+    """Show numbered answers and return what belongs to the chosen one."""
     print("\nAllow this?", file=sys.stderr)
     for number, (label, _) in enumerate(choices, 1):
         print(f"  {number}. {label}", file=sys.stderr)
@@ -259,7 +306,7 @@ def show_notice(text):
     print(f"   {text}", file=sys.stderr, flush=True)
 
 
-def chat(agent, memory, gate, reach):
+def chat(agent, memory, gate, reach, lists):
     print(f"Model: {agent.model}. Type /help for commands.")
     print(f"Folder: {visible(str(gate.folder))}. The agent works and searches here.")
     print(f"Permissions: {gate.mode} ({MODES[gate.mode]}). To change this, type /permissions.")
@@ -279,6 +326,8 @@ def chat(agent, memory, gate, reach):
         try:
             if line == "/goal" or line.startswith("/goal "):
                 start_goal(line[5:], reach)
+            elif line in lists:
+                print(lists[line])
             elif line.startswith("/"):
                 command(agent, line, memory, gate)
             else:

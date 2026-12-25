@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
+.two{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:34px}
+.col{border-radius:16px;padding:28px 32px}
+.a{background:#ffe7ae}.b{background:#d7f0e6}
+.col h2{margin:0 0 4px;font-size:34px}.col p{margin:0}
+.in{background:#fff;border-radius:12px;padding:16px 22px;margin-top:16px}
+.cmd{color:#a4531d}
+.gate{background:#d9793b;color:#fff;border-radius:12px;padding:16px 22px;margin-top:16px;font-weight:700}
+.why{display:grid;grid-template-columns:1fr 1fr 1fr;gap:28px;margin-top:32px}
+</style>
+<h1>Your agent grows, and its code stays the same</h1>
+<div class="sub">You add a file. The next time the agent starts, it can do more.</div>
+<div class="two">
+ <div class="col a"><h2>A skill is a recipe</h2><p>It tells the agent <strong>how</strong> to do a task.</p>
+  <div class="in"><strong>At the start,</strong> the agent sees one line: <span class="cmd">haiku: use for poems</span></div>
+  <div class="in"><strong>"Write a poem"</strong> fits. It opens the whole recipe.</div>
+  <div class="in"><strong>"What is 2+2?"</strong> does not fit. The recipe stays closed.</div></div>
+ <div class="col b"><h2>An MCP server is a new tool</h2><p>It is another program. It lets the agent <strong>do</strong> more.</p>
+  <div class="in"><strong>At the start,</strong> you see its exact command. It starts only if you say yes.</div>
+  <div class="in"><strong>"What time is it in Tokyo?"</strong> The agent calls <span class="cmd">mcp__time__...</span></div>
+  <div class="gate">Each call goes through the permission gate</div></div>
+</div>
+<div class="why"><div class="card"><strong>Add a skill</strong><br><span class="cmd">skills/haiku/SKILL.md</span></div><div class="card"><strong>Add a server</strong><br><span class="cmd">.mcp.json</span></div><div class="card"><strong>Same formats</strong><br>as in Claude Code</div></div>

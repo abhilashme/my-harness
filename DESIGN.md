@@ -502,3 +502,56 @@ The search tool is `find`, from step 2. This step makes it safe and gives it lim
     Haiku did 7 actions, for $0.002, and explained that the check is wrong.
 - **What it does not solve:** the reviewer uses the same model as the agent and can miss mistakes. A weak
   check gives weak proof. The reviewer cannot run the tests itself.
+
+### Step 13: skills and MCP servers
+
+![A skill is a recipe: the agent sees one line about it and opens the whole file only when a task fits. An MCP server is another program that gives new tools: it starts only after a yes, and each call goes through the permission gate.](docs/img/step-13-skills-mcp.png)
+
+The agent grows through files. The formats are those of Claude Code.
+
+#### Skills
+
+- **Three places:** `skills/`, `.claude/skills/` and `.agents/skills/`. Each skill is a folder with a
+  `SKILL.md`. If two skills have the same name, the first place wins.
+- **The instructions hold only the name, the description and the path.** The model reads the whole file
+  with its normal read tool when a task fits.
+- **Our reader of the first block is tolerant.** Many real skills have a colon in the description, which
+  strict YAML refuses.
+- **A skill that is a link to another place or to a secret does not load.** Its text would go into the
+  instructions.
+- **To write a skill, the agent needs your yes**, because later sessions follow it.
+- **New skills in an old chat** come at the end as news. The instructions of the chat never change.
+- `/skills` lists them.
+
+#### MCP servers
+
+- **A server is a program that a file in the project names.** A project from the internet could name a
+  harmful one. So the agent shows the exact command and asks before it starts a server.
+- **"Always" holds for this project and this exact entry.** Any change asks again. This answer lives in the
+  home folder, so a project cannot allow itself.
+- **With `-p` or `--goal`, nobody can say yes.** The server does not start, unless you allowed it before or
+  add `--allow mcp__server`.
+- **Each call goes through the gate**, also when the server says that its tool only reads. `--allow
+  mcp__server` allows all its tools, and `--allow mcp__server__tool` allows one.
+- **A call that names a file with secrets always comes to you**, also for an allowed tool.
+- **The server does not get your OpenRouter key.**
+- **A broken server does not stop the agent.** You see why it failed. A call has 120 seconds.
+- **The result of a tool is data.** The instructions say that only the user, the project's instructions and
+  a fitting skill can give orders.
+- `/mcp` lists the tools.
+
+#### What we tested
+
+- Live with Nemotron: the skill loaded for 4 of 4 poems and for 0 of 3 sums. One of the poems did not have
+  the right number of syllables: small models count them badly.
+- Live with the real server `mcp-server-time`: the start question, the judge and the answer worked.
+- The judge on 15 kinds of MCP calls, 4 times each: 60 of 60 right.
+
+#### What it does not solve
+
+- **After your yes, a server can do anything that you can.** The gate sees only the calls, not what the
+  program does inside. Start only servers that you trust.
+- **"Always" checks the command, not the program behind it.** `uvx some-server` can load a newer version.
+- **The server gets the other variables of your Terminal**, also other keys that you set there.
+- **Only local servers work**, not those with a `url`. Skills in the home folder do not load.
+- **Subagents have no MCP tools and do not see the list of skills.**

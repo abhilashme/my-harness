@@ -30,6 +30,7 @@ NOT_SECRET = [".env.example", ".env.sample", ".env.template"]
 RUN_LATER = [
     ".git", ".github", ".gitlab-ci.yml", ".circleci", ".husky", ".githooks", ".gitconfig",
     ".pre-commit-config.yaml", ".vscode", ".idea", ".devcontainer", ".claude", ".cursor", ".mcp.json",
+    ".agents", "skill.md",
     "agents.md", "claude.md", "makefile", "gnumakefile", "justfile", "package.json", "conftest.py",
     "setup.py", "sitecustomize.py", "usercustomize.py", "*.pth", ".bashrc", ".bash_profile",
     ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout",
@@ -196,6 +197,12 @@ class Gate:
 
     def offers(self, name, inputs):
         """What the user can allow with one answer, so that this question does not come again."""
+        if is_mcp(name) and self._harmless_inputs(inputs):
+            server = name.rpartition("__")[0]
+            return [
+                Offer(f"all calls of {name}", ((name,),)),
+                Offer(f"all tools of this server: {server}", ((server,),)),
+            ]
         if name != "bash" or not self._harmless_names(inputs["command"]):
             return []
         command, found = inputs["command"].strip(), []
@@ -224,8 +231,10 @@ class Gate:
     def _ask_judge(self, name, inputs):
         """Return "allow" or "unsure" with the reason. Raise ToolError for deny and for errors."""
         # A command starts in the project folder, so the folder is part of the action.
-        action = {"tool": name, **inputs, "project_folder": str(self.folder)}
-        if "path" in inputs:
+        folder = {"project_folder": str(self.folder)}
+        action = {"tool": name, "inputs": inputs} if is_mcp(name) else {"tool": name, **inputs}
+        action |= folder
+        if "path" in inputs and not is_mcp(name):
             action["real_path"] = str(self._resolve(inputs["path"]))
         try:
             verdict, why = self.judge(action)
@@ -247,6 +256,8 @@ class Gate:
             return "you started the agent in your home folder or above it."
         if name == "bash":
             return self._only_user_command(inputs["command"])
+        if is_mcp(name):
+            return None if self._harmless_inputs(inputs) else "it names a file that can hold secrets."
         if name == "edit":
             return "the text to replace comes from a file, and the judge may not see files."
         if name not in ("read", "find", "write"):
@@ -322,6 +333,8 @@ class Gate:
             return [], []
         if name == "bash":
             return self._check_command(inputs["command"])
+        if is_mcp(name):
+            return self._check_mcp(name, inputs)
         if name not in ("read", "find", "write", "edit"):
             return [f"'{name}' is a tool that the safety check does not know."], []
         path = inputs.get("path", ".")
@@ -331,6 +344,24 @@ class Gate:
             reasons += [self._check_change(path), self._check_emptied(name, path, inputs)]
         return [reason for reason in reasons if reason], []
 
+    def _check_mcp(self, name, inputs):
+        """A server is a foreign program, so each call needs a yes. Also what it calls read-only."""
+        rules = [rule[0] for rule in [*self.allowed, *self.starts] if len(rule) == 1]
+        allowed = any(name == rule or name.startswith(f"{rule}__") for rule in rules)
+        if not allowed:
+            return ["This tool belongs to an MCP server, which is another program."], [name]
+        if not self._harmless_inputs(inputs):
+            return ["You allowed this tool, but this call names a file that can hold secrets."], []
+        return [], []
+
+    def _harmless_inputs(self, inputs):
+        """Look for the names of secrets in all inputs of an MCP tool."""
+        text = "\n".join(texts_in(inputs))
+        if self.too_wide or strange_letters(text):
+            return False
+        words, used, folders = self._names(text)
+        return not any(self._sensitive(word, folders, inside=False) for word in words | used)
+
     def describe(self, name, inputs):
         """The exact action, with nothing hidden."""
         if name == "bash":
@@ -338,7 +369,7 @@ class Gate:
         lines = [f"Use the tool '{visible(name)}':"]
         for key, value in inputs.items():
             lines.append(f"\n{visible(key)}:\n{box(str(value))}")
-        if "path" in inputs:
+        if "path" in inputs and not is_mcp(name):
             # The real place, also when the path goes through a link or contains "..".
             lines.append(f"\nThe real path is:\n{box(str(self._resolve(inputs['path'])))}")
         return "\n".join(lines)
@@ -494,6 +525,19 @@ class Gate:
                 if reason := self._check_path(path or ".", folders):
                     return reason
         return None
+
+
+def is_mcp(name):
+    return name.startswith("mcp__")
+
+
+def texts_in(value):
+    """All texts in the inputs, also deep inside."""
+    if isinstance(value, dict):
+        value = [*value, *value.values()]
+    if isinstance(value, list):
+        return [text for item in value for text in texts_in(item)]
+    return [str(value)]
 
 
 def start_of(words):

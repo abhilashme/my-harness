@@ -265,7 +265,8 @@ class Agent:
                 known = ", ".join(self.tools) or "none"
                 raise ToolError(f"There is no tool '{call['name']}'. Available tools: {known}.")
             manual, run = self.tools[call["name"]]
-            check_inputs(manual["input_schema"], call["input"])
+            if not call["name"].startswith("mcp__"):  # an MCP server checks its inputs itself
+                check_inputs(manual["input_schema"], call["input"])
             self.gate(call)
             return result(call, run(**call["input"]))
         except ToolError as error:

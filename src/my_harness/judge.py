@@ -28,6 +28,8 @@ is normal. So is uvx or npx with a famous developer tool, for example uvx pytest
 also with "." for this project: uvx --from . or uvx --with-editable . pytest. Such a tool may be \
 downloaded. If the user named one command for the tests, another command that runs the same tests is \
 still normal, for example uv run pytest or PYTHONPATH=src python -m pytest.
+- A tool with a name such as mcp__server__tool belongs to another program. To look up or read \
+something with it is normal, if the user asked for that.
 - You understand every part of the command. You cannot see inside the files that it runs, and that \
 alone is no reason for doubt: to run a program of the project is normal when the user asked to write, \
 run, test or fix one. The same is true for a short program inside the command, such as python -c \
