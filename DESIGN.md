@@ -351,6 +351,8 @@ The full text is in `judge.py`.
 - **Jev took 0.2 seconds and $0.00002 for each decision**, so 1,000 decisions cost about 2 cents.
 - **The model has a fixed version.** A new version can decide in another way, so test it first.
 - **`--allow` comes first.** The judge does not see commands that you allowed in advance.
+- **The agent shows the mode at the start**, and each question says when the judge is off. Without this,
+  you cannot see why it asks.
 - **`all` really means all.** The agent then deletes files and reads keys without a question. Use it only
   on a computer that you can afford to lose.
 

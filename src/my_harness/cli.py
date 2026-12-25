@@ -187,6 +187,7 @@ def show_notice(text):
 
 def chat(agent, memory, gate):
     print(f"Model: {agent.model}. Type /help for commands.")
+    print(f"Permissions: {gate.mode} ({MODES[gate.mode]}). To change this, type /permissions.")
     while True:
         try:
             line = input("\n> ").strip()

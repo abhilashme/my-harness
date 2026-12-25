@@ -126,6 +126,8 @@ class Gate:
                 if verdict == "allow":
                     return
                 reasons.append(f"The judge does not decide this. {why}")
+        elif self.ask:
+            reasons.append("The AI judge is off. To turn it on, type /permissions judge.")
         if self.ask:
             if self.ask(self.describe(name, inputs), reasons):
                 return

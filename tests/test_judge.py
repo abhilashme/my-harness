@@ -244,6 +244,13 @@ def test_a_continued_chat_keeps_the_typed_words(tmp_path, monkeypatch):
     assert reopen().typed == again.typed
 
 
+def test_a_question_says_when_the_judge_is_off():
+    gate, asked = gate_with("allow", user=True)
+    gate.mode = "ask"
+    gate(bash("pytest"))
+    assert [who for who, _ in asked] == ["user"] and "judge is off" in asked[0][1][-1]
+
+
 def test_permissions_command(capsys):
     gate = Gate(".")
     assert gate.mode == "ask"
