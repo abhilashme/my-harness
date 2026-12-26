@@ -220,6 +220,25 @@ def describe(path):
     return f"{when:%d %b %H:%M}  {' '.join(title.split())[:60]}"
 
 
+def saved_calls(path):
+    """Every paid request of a saved chat: of the agent, the judge, the subagents and the summaries."""
+    found = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            for line in file:
+                if '"call"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue  # one damaged line must not hide the other costs
+                if isinstance(entry, dict) and isinstance(entry.get("call"), dict):
+                    found.append(entry["call"])
+    except OSError:
+        pass
+    return found
+
+
 def about_topic(files, words):
     """Return the chats in which the user typed one of these words. More different words come first."""
     found = []

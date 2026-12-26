@@ -24,6 +24,7 @@ from .compaction import MIN_LIMIT
 from .context import (
     REPORT,
     chats_wish,
+    cost_wish,
     memory_news,
     news_after_resume,
     read_project_instructions,
@@ -34,6 +35,7 @@ from .context import (
     write_instructions,
 )
 from .cost import describe as describe_cost
+from .cost import short as short_cost
 from .cost import dollars, total
 from .goal import MAX_COST, MAX_TURNS, USAGE, Goal, add_options, read_goal
 from .judge import judge
@@ -58,7 +60,7 @@ from .provider import (
 )
 from .question import Question, asks
 from .safety import MODES, Gate, Offer, clean, private, read_rule, visible
-from .sessions import Session, about_topic, describe, other_folders, project_folder, saved_sessions
+from .sessions import Session, about_topic, describe, other_folders, project_folder, saved_calls, saved_sessions
 from .skills import find_skills, list_skills
 from .subagent import Subagents
 from .tools import ToolError, Tools
@@ -74,7 +76,8 @@ Model and cost
   /model [name]         change the model, for example /model haiku. Without a name: show a list
   /effort [level]       how long the model thinks: low, medium, high, xhigh, max or normal
   /key                  give a new OpenRouter key, for example when the old one ended
-  /cost                 show the cost since you started the program
+  /cost [number]        show the cost since you started the program, or of a chat from the list
+  /cost all             list all saved chats with their cost, also of other folders
   /context              show what fills the context window
 Work and safety
   /undo                 take back the file changes of the last task. Commands stay done
@@ -91,7 +94,7 @@ Leave
   Ctrl-C                stop the current turn"""
 
 LISTED = 20  # chats in one list
-COMMANDS = re.findall(r"^  (/[a-z-]+)", HELP, re.MULTILINE)
+COMMANDS = list(dict.fromkeys(re.findall(r"^  (/[a-z-]+)", HELP, re.MULTILINE)))
 # These work without the slash too. The others do more, so they need it.
 PLAIN_WORDS = "help new sessions chats resume cost model effort context permissions skills mcp exit quit"
 
@@ -505,7 +508,7 @@ def read_command(line, asked=False):
     name, space, value = line.partition(" ")
     if not name.startswith("/"):
         plain = name.lower() in PLAIN_WORDS.split() and not value
-        number = name.lower() == "resume" and value.strip().isdecimal()
+        number = name.lower() in ("resume", "cost") and value.strip().isdecimal()
         leaving = name.lower() in ("exit", "quit")
         return f"/{line.lower()}" if (plain and (leaving or not asked)) or number else line
     if "/" in name[1:]:  # a path, for example a file that you dragged into the window
@@ -589,7 +592,9 @@ def chat(agent, memory, gate, reach, servers, copies):
                 print("Type /help for the list.")
             elif is_command(line):
                 command(agent, line, memory, gate)
-            elif chats_wish(line) and chats.wish(line):
+            elif cost_wish(line) and chats.cost_wish():
+                pass
+            elif not cost_wish(line) and chats_wish(line) and chats.wish(line):
                 pass
             else:
                 memory.heard.append(line)
@@ -682,6 +687,8 @@ class Chats:
             self.show(everything=value == "all")
         elif name == "/resume":
             self.resume(value)
+        elif name == "/cost":
+            self.cost(value)
         else:
             return False
         return True
@@ -729,6 +736,48 @@ class Chats:
             self.agent.resume(news)
             print(f"Continuing: {title(old)}\nModel: {self.agent.model}")
 
+    def cost(self, value):
+        if value == "all":
+            self.show_costs()
+        elif value:
+            file = self._find(value)
+            if not file:
+                print(f"There is no chat '{visible(value)}'. To see the list, type /cost all")
+                return
+            print(visible(describe(file)))
+            show_cost(saved_calls(file), "This chat")
+        else:
+            show_cost(calls(self.agent.client), "Since the start")
+            print("For older chats, type /cost all")
+
+    def show_costs(self):
+        files, sums = saved_sessions("."), []
+        if files:
+            print("Saved chats in this folder, the newest first:")
+        for number, file in enumerate(files, 1):
+            paid = saved_calls(file)
+            sums += paid
+            if number <= LISTED:
+                here = "  (this chat)" if file == self.agent.session.path else ""
+                print(f"{number:>3}  {short_cost(paid):>10}  {visible(describe(file))}{here}")
+        self.listed = files[:LISTED]
+        if len(files) > LISTED:
+            print(f"     and {len(files) - LISTED} older ones")
+        print(f"This folder: {short_cost(sums) if files else 'no saved chats'}")
+        for folder, newest in other_folders("."):
+            paid = [call for file in newest.parent.glob("*.jsonl") for call in saved_calls(file)]
+            print(f"Folder {visible(folder)}: {short_cost(paid)}")
+        if files:
+            print("For more about one chat, type for example: /cost 1")
+
+    def cost_wish(self):
+        """The user asks in plain words what a chat cost. Return True if the model gets no message."""
+        self.show_costs()
+        value = read_line("Type a number for more, or press Enter to send your message to the agent: ")
+        if value:
+            self.cost(value)
+        return bool(value)
+
     def wish(self, text):
         """The user asks for an old chat in plain words. Return True if no message for the model is left."""
         here = self.agent.session.path
@@ -760,13 +809,12 @@ class Chats:
         return matches[0] if len(matches) == 1 else None
 
 
-def show_cost(client):
-    """Show the cost of this session, for each model."""
-    paid = calls(client)
+def show_cost(paid, title):
+    """Show the cost of these calls, for each model."""
     for who, model in dict.fromkeys((call["by"], call["model"]) for call in paid):
         some = [call for call in paid if (call["by"], call["model"]) == (who, model)]
         print(f"{who:<9}{model}, {len(some)} call{'' if len(some) == 1 else 's'}: {describe_cost(some)}")
-    print(f"Since the start: {describe_cost(paid)}")
+    print(f"{title}: {describe_cost(paid)}")
 
 
 def model_at_start(client, text):
@@ -915,8 +963,6 @@ def command(agent, line, memory, gate):
         change_model(agent, value.strip())
     elif name == "/effort":
         change_effort(agent, value.strip().lower())
-    elif name == "/cost":
-        show_cost(agent.client)
     elif name == "/compact":
         if any(message["role"] == "assistant" for message in agent.messages[1:]):
             agent.compact()

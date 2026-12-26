@@ -137,6 +137,13 @@ def chats_wish(text):
     return len(text) <= 200 and any(re.match(wish, text, re.IGNORECASE) for wish in CHATS_WISHES)
 
 
+def cost_wish(text):
+    """Does the user ask what an older chat cost?"""
+    money = re.search(r"\b(?:costs?|paid|pay|spent|spend|bill(?:ed)?)\b", text, re.IGNORECASE)
+    older = rf"\b(?:{CHAT}|{OLD} (?:time|goal|run|task|game|project)|yesterday|so far|before)\b"
+    return bool(len(text) <= 200 and money and re.search(older, text, re.IGNORECASE))
+
+
 def topic(text):
     """The words that say which chat the user looks for."""
     return [w for w in re.findall(r"\w{3,}", text.lower().replace("'", "")) if w not in NO_TOPIC]

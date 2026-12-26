@@ -97,6 +97,20 @@ def dollars(amount):
     return f"${amount:.6f}" if 0 < amount < 0.01 else f"${amount:.4f}"
 
 
+def paid(calls):
+    """What the calls really cost, as well as we know it: the dollars, and how many calls are unknown."""
+    amounts = [call.get("cost") if call.get("billed") is None else call["billed"] for call in calls]
+    return sum(a for a in amounts if a is not None), amounts.count(None)
+
+
+def short(calls):
+    """The cost of a chat for a list."""
+    amount, unknown = paid(calls)
+    if not calls or unknown == len(calls):
+        return "not known"
+    return f"{'more than ' if unknown else ''}{dollars(amount)}"
+
+
 def describe(calls):
     """One line for the user."""
     if not calls:

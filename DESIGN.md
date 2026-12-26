@@ -726,3 +726,14 @@ A new terminal window did not know the key, so the program stopped. Now the key 
 - **Reading Keychain with a command always needs your yes**, except in the permission mode `all`.
 - **What it does not solve:** it saves the key only on a Mac. And a key is for one person: on a new computer,
   you give it again.
+
+### Later addition: the cost of older chats
+
+Each saved chat already held the cost of its requests, but no command showed it.
+
+- **`/cost all`** lists the chats of this folder with their cost, and the sum of each other folder.
+  **`/cost 2`** shows one chat by model: the agent, the judge, the subagents and the summaries.
+- **Normal words work too:** "what did my last session cost?" shows the same list, without a model.
+- **The number is what OpenRouter billed.** Without a bill, it is the price of our list. "More than" means
+  that some requests have neither.
+- **What it does not solve:** chats from before step 14 have no costs in them. The full bill is on OpenRouter.

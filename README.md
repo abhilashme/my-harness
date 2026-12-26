@@ -49,7 +49,8 @@ my-harness
 | `/resume 2` | continue chat 2 of the list |
 | `/model`, `/effort` | change the model, or how long it thinks |
 | `/undo` | take back the file changes of the last task |
-| `/cost` | show what you paid. The agent asks you after each $0.50 |
+| `/cost` | show what you paid since the start. The agent asks you after each $0.50 |
+| `/cost all` | list all saved chats with their cost. "What did my last chat cost?" works too |
 | `/permissions` | choose who decides about risky actions: you, an AI judge, or nobody |
 | `/goal` | let it work alone until a check and a reviewer say done |
 | `/help` | show all commands |

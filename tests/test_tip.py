@@ -6,7 +6,7 @@ from test_modes import program, says, words
 from test_safety import project  # noqa: F401
 from test_sessions import run_cli
 
-from my_harness.context import chats_wish, model_wish
+from my_harness.context import chats_wish, cost_wish, model_wish
 from my_harness.sessions import saved_sessions
 
 
@@ -104,3 +104,36 @@ def test_chats_of_other_folders_are_named(monkeypatch, project, capsys):  # noqa
 def test_the_model_knows_the_commands(monkeypatch, project):  # noqa: F811
     requests, _ = program(monkeypatch, says("ok"), typed=["how do I use this?"])
     assert "/undo" in requests[0]["system"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "wish"),
+    [
+        ("how do i find the cost of a previous session", True),
+        ("what did the last goal cost?", True),
+        ("how much did I spend yesterday", True),
+        ("add a cost column to the table", False),
+        ("open my last chat", False),
+    ],
+)
+def test_the_program_sees_a_question_about_costs(typed, wish):
+    assert cost_wish(typed) is wish
+
+
+def test_the_cost_of_older_chats(monkeypatch, project, capsys):  # noqa: F811
+    def dear(answer):
+        answer.usage.to_dict = lambda: {"input_tokens": 1, "output_tokens": 1, "cost": 0.3}
+        return answer
+
+    program(monkeypatch, [dear(reply(text("a")))], ["-p", "make a game"])
+    program(monkeypatch, [dear(reply(text("b")))], ["-c", "-p", "more"])
+    (project / "other").mkdir()
+    monkeypatch.chdir(project / "other")
+    program(monkeypatch, [dear(reply(text("c")))], ["-p", "small"])
+    capsys.readouterr()
+    typed = ["what did my last session cost?", "1", "/cost 7", "/cost"]
+    requests, _ = program(monkeypatch, [], typed=typed)
+    out = capsys.readouterr().out
+    assert not requests and "$0.3000" in out.split("small")[0]
+    assert f"Folder {project.resolve()}: $0.6000" in out
+    assert "This chat: " in out and "OpenRouter billed $0.3000" in out and "no chat '7'" in out
