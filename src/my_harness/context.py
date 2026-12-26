@@ -137,6 +137,18 @@ def chats_wish(text):
     return len(text) <= 200 and any(re.match(wish, text, re.IGNORECASE) for wish in CHATS_WISHES)
 
 
+def web_wish(text):
+    """Does the user ask for a search on the web? Not: write a program that searches the web."""
+    place = r"(?:the )?(?:web|internet|net)"
+    asks = (
+        rf"\b(?:search|browse|check|surf) (?:on |in )?(?:{place}|online|google)\b"
+        rf"|\b(?:search|look|find|check|read)\b[^.?!]{{0,60}}\b(?:online|on google|(?:on|in|from) {place})(?! (?:page|site|app|server))\b"
+        r"|\bgoogle (?:it|this|that|for|what|who|when|how)\b|\bweb ?search\b"
+    )
+    builds = r"\b(?:write|build|create|make|add|implement|fix|change|test|code|program|function|script)\b"
+    return bool(len(text) <= 300 and re.search(asks, text, re.IGNORECASE) and not re.search(builds, text, re.IGNORECASE))
+
+
 def cost_wish(text):
     """Does the user ask what an older chat cost?"""
     money = re.search(r"\b(?:costs?|paid|pay|spent|spend|bill(?:ed)?)\b", text, re.IGNORECASE)

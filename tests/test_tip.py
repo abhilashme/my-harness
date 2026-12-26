@@ -5,7 +5,7 @@ from test_safety import project  # noqa: F401
 from test_sessions import run_cli
 
 from my_harness import cli
-from my_harness.context import chats_wish, cost_wish, model_wish
+from my_harness.context import chats_wish, cost_wish, model_wish, web_wish
 from my_harness.sessions import Session, saved_sessions
 
 
@@ -163,3 +163,44 @@ def test_the_way_back_names_the_folder(monkeypatch, project, capsys):  # noqa: F
     program(monkeypatch, says("a"), typed=["hi"])
     first, second = capsys.readouterr().out.split("To continue it, run: ")[1:]
     assert first.startswith("my-harness -c") and second.startswith(f"cd {project.resolve()} && my-harness -c")
+
+
+@pytest.mark.parametrize(
+    ("typed", "wish"),
+    [
+        ("search the web for the newest Python version", True),
+        ("can you look up online who won?", True),
+        ("find me the opening hours on the internet", True),
+        ("google it", True),
+        ("do a web search about bees", True),
+        ("write a script that searches the web", False),
+        ("search for the word web in the files", False),
+        ("read the file on web pages", False),
+        ("add online help", False),
+    ],
+)
+def test_the_program_sees_a_wish_for_the_web(typed, wish):
+    assert web_wish(typed) is wish
+
+
+def has_web(request):
+    return any("web_search" in str(tool.get("type")) for tool in request["tools"])
+
+
+def test_web_search_in_a_chat(monkeypatch, project, capsys):  # noqa: F811
+    typed = ["a", "/web", "web on", "b", "/web off", "c", "search the web for x", "no", "google it", "yes", "/web maybe"]
+    requests, _ = program(monkeypatch, says(*"12345"), typed=typed)
+    assert [has_web(request) for request in requests] == [False, True, False, False, True]
+    assert "turned web search on" in words(requests[1]) and "turned web search off" in words(requests[2])
+    assert "stays off" in words(requests[3])
+    out = capsys.readouterr().out
+    assert "To turn it on, type /web on" in out and "Type /web on or /web off." in out
+
+
+def test_the_user_sees_each_search(monkeypatch, project, capsys):  # noqa: F811
+    answer = reply(text("Here."))
+    search = {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {"query": "newest python"}}
+    answer.content.insert(0, type("Block", (), {"type": "server_tool_use", "to_dict": lambda self: search})())
+    program(monkeypatch, [answer], ["--web"], typed=["hi"])
+    shown = capsys.readouterr()
+    assert '-> web_search {"query": "newest python"}' in shown.err and "Web search: on" in shown.out

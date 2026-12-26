@@ -48,8 +48,8 @@ class Agent:
         self.told_model = model  # the model named in the conversation so far
         self.instructions = instructions  # fixed for the session
         self.tools = tools or {}  # name -> (manual for the model, function to run)
-        # Also fixed. server_tools are the manuals for tools that the provider runs.
-        self.manuals = [manual for manual, _ in self.tools.values()] + list(server_tools)
+        # server_tools are the manuals for tools that the provider runs. Only /web changes them.
+        self.server_tools = list(server_tools)
         self.show = show  # tells the user about each tool call
         self.show_usage = show_usage  # tells the user the tokens of each model call
         self.messages = []  # only grows, until a summary replaces it
@@ -67,6 +67,10 @@ class Agent:
         self.used = 0  # tokens in the context window after the last reply
         self.tokens_per_character = 0.25  # a guess, until a reply gives the real rate
         self.measured_model = None  # the model that gave that rate
+
+    @property
+    def manuals(self):
+        return [manual for manual, _ in self.tools.values()] + self.server_tools
 
     def open(self, session):
         """Take another chat. Its messages come with resume()."""
@@ -243,6 +247,9 @@ class Agent:
             # Keep the reply exactly as it came back.
             blocks = [block.to_dict() for block in reply.content]
             self._add("assistant", blocks)
+            for block in blocks:
+                if block["type"] == "server_tool_use":  # the provider did it already, but the user must know
+                    self.show(block)
 
             cut_off = self.cut_off = reply.stop_reason == "max_tokens"
             calls = [block for block in blocks if block["type"] == "tool_use"]

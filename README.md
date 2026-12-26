@@ -51,6 +51,7 @@ my-harness
 | `/undo` | take back the file changes of the last task |
 | `/cost` | show what you paid since the start. The agent asks you after each $0.50 |
 | `/cost all` | list all saved chats with their cost. "What did my last chat cost?" works too |
+| `/web on` | let the agent search the web, for about 1 cent per search. `/web off` ends it |
 | `/permissions` | choose who decides about risky actions: you, an AI judge, or nobody |
 | `/goal` | let it work alone until a check and a reviewer say done |
 | `/help` | show all commands |

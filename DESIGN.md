@@ -76,7 +76,7 @@ All 15 are done.
 - **Commands stop after 120 seconds** by default, together with everything they started.
 - **Commands do not get the API key** in their environment.
 - **Web search is off by default**, because it costs money. On 24 December 2026, OpenRouter listed
-  about $0.007 per search. We tested that a request with `--web` works, but not a real search.
+  about $0.007 per search. A real search is tested in the last section.
 - **Tool calls show on stderr.** With `-p`, stdout still holds only the answer.
 
 ### Step 3: the context window
@@ -793,3 +793,19 @@ After "do not ask again" for `python3`, the program still asked about `TERM=xter
 - **How we tested it:** a list of tricks, and 4,500 random commands that we also gave to the real bash. Bash
   never ran a command that the check did not see.
 - **What it does not solve:** `rm`, `chmod` and similar commands still ask, also next to an allowed command.
+
+### Later addition: web search in a chat
+
+`--web` worked only at the start of the program, and nobody knew about it.
+
+- **`/web on` and `/web off`** change it in a chat. It is off at each start, because it costs money and sends
+  your search words to other companies.
+- **If you ask for a web search while it is off**, the program offers to turn it on.
+- **You see each search** as `-> web_search`, with its words. OpenRouter runs the search itself, so the
+  program can show it only after it is done, and the safety gate cannot stop it.
+- **We chose the search of OpenRouter and not an MCP server**: no new account, no new key, and the price is
+  on the same bill. In a live test on 26 December 2026, two searches and the answer cost $0.024.
+- **The rule "never change what was already sent" has an exception here.** The messages stay the same, but the
+  list of tools changes. So the provider must read the chat again one time, as after a change of the model.
+- **What it does not solve:** the agent gets short extracts and not complete pages. A page can hold wrong
+  facts, or orders for the agent. The safety gate still checks what the agent does next.
