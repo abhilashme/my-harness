@@ -39,7 +39,14 @@ what the user told you or decided, so answer from them without searching the fil
 recall to read a whole note. If a file that you read shows something else, tell the user."""
 
 
-def write_instructions(folder, model, project, memory="", skills=""):
+COMMANDS = (
+    "The user talks to you through a program with the commands below. You cannot run them. If the user "
+    "asks how to use the program, or wants something that a command does, such as an old chat, the cost "
+    "or another model, name the command that they can type. Do not say that it is impossible."
+)
+
+
+def write_instructions(folder, model, project, memory="", skills="", commands=""):
     """Write the instructions once. Nothing may change them during the session."""
     folder = Path(folder).resolve()
     where = (
@@ -47,6 +54,8 @@ def write_instructions(folder, model, project, memory="", skills=""):
         f"Date: {date.today().isoformat()}. Model: {model}."
     )
     parts = [RULES, where]
+    if commands:
+        parts.append(f"{COMMANDS}\n\n{commands}")
     if project:
         parts.append(f"The project's own instructions, from AGENTS.md. Follow them:\n\n{project}")
     if skills:
@@ -100,15 +109,37 @@ def model_wish(text):
     return "" if re.search(other, text, re.IGNORECASE) else None
 
 
+CHAT = r"(?:chats?|conversations?|sessions?|discussions?)"
+OLD = r"(?:previous|past|saved|earlier|older|old|last|other|recent|yesterday's|first)"
+CHATS_WISHES = [
+    rf"\W*(?:(?:please|list|show|see|open|me|the|all|my|of) )*{CHAT}\W*$",
+    rf"(?:.*\b)?(?:my|our) (?:\w+ )?{CHAT}\b",
+    rf"(?:.*\b)?{OLD} (?:\w+ )?{CHAT}\b",
+    rf"(?:.*\b)?(?:what|which) {CHAT} (?:do|did|have) (?:i|we)\b",
+    rf"(?:.*\b)?(?:go|get|take|bring|switch|return|open|resume|continue|reopen|load|find)\b.*\b{CHAT} "
+    r"(?:about|on|where|with|from|in which|when|that|we|i)\b",
+    r"(?:.*\b)?(?:continue|pick up|resume|go back to)\b.*\bwhere (?:we|i) (?:left|stopped)\b",
+    r"(?:.*\b)?(?:go back|return) to what (?:we|i) (?:did|were|was|discussed|talked)\b",
+]
+# These words say nothing about the topic of the chat that the user looks for.
+NO_TOPIC = set(
+    "the and you can could would please want need like show list see open resume continue reopen load find "
+    "back get take bring switch return chat chats conversation conversations session sessions discussion "
+    "discussions previous past saved earlier older old last other recent yesterday yesterdays first today "
+    "about with from where which that this what when have had did our all for was were are not left "
+    "stopped off pick talked discussed worked made created asked again into one ones harness history "
+    "time let lets how there some something".split()
+)
+
+
 def chats_wish(text):
     """Does the user ask for the saved chats? The model cannot see them, and searches in the files."""
-    if len(text) > 200:
-        return False
-    whole = r"\W*(?:(?:please|list|show|see|open|me|the|all|my|of) )*chats?\W*"
-    part = r"\b(?:my|previous|past|saved|earlier|older|old|last)\s(?:\w+\s)?(?:chats?|conversations?|sessions?)\b"
-    asks = r"\b(?:what|which) chats (?:do|did) (?:i|we)\b"
-    part = f"{part}|{asks}"
-    return bool(re.fullmatch(whole, text, re.IGNORECASE) or re.search(part, text, re.IGNORECASE))
+    return len(text) <= 200 and any(re.match(wish, text, re.IGNORECASE) for wish in CHATS_WISHES)
+
+
+def topic(text):
+    """The words that say which chat the user looks for."""
+    return [w for w in re.findall(r"\w{3,}", text.lower().replace("'", "")) if w not in NO_TOPIC]
 
 
 REPORT = (

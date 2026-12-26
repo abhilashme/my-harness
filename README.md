@@ -41,6 +41,7 @@ my-harness
 | Command | What it does |
 | --- | --- |
 | `/new` | start a new chat. The old one is saved |
+| "go back to the chat about the game" | normal words work too: the program shows the chats that fit, and you pick one |
 | `/sessions` | list the saved chats of this folder, the newest first |
 | `/resume 2` | continue chat 2 of the list |
 | `/model`, `/effort` | change the model, or how long it thinks |

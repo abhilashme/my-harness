@@ -688,3 +688,17 @@ Haiku used all of them to plan. Then the harness stopped.
 - **The limit is now 20,000 tokens** at every effort.
 - **If the model only planned, the program tells it to start**, at most two times, and to write long files in
   parts. In a live test with a very small limit, Haiku then wrote the file.
+
+### Later addition: open an old chat in normal words
+
+"Go back to the chat about the game" got only the answer "type /sessions". That is a refusal with a hint.
+
+- **The program now does it itself.** It sees such a wish in your words, searches in what you typed in the
+  saved chats, and shows the chats that fit. You type a number. This costs nothing, because no model is asked.
+- **A wrong guess does no harm.** Press Enter, and your message goes to the agent as usual.
+- **Each folder has its own chats.** If the chat is not here, the program names the other folders and the
+  command to open their chats.
+- **The model now knows the commands of the program.** So you can ask "how do I see what I paid?". It cannot
+  run the commands. A chat from before this change does not have this list.
+- **What it does not solve:** the search finds only words that you typed yourself, and not the answers. It
+  knows only English.

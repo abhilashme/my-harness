@@ -7,6 +7,7 @@ the format.
 import hashlib
 import json
 import os
+import re
 import secrets
 from datetime import datetime
 from pathlib import Path
@@ -217,3 +218,34 @@ def describe(path):
         title = "[damaged]"
     when = datetime.fromtimestamp(path.stat().st_mtime)
     return f"{when:%d %b %H:%M}  {' '.join(title.split())[:60]}"
+
+
+def about_topic(files, words):
+    """Return the chats in which the user typed one of these words. More different words come first."""
+    found = []
+    for file in files:
+        try:
+            typed = " ".join(Session.load(file).typed).lower()
+        except HarnessError:
+            continue
+        if hits := sum(word in typed for word in words):
+            found.append((hits, file))
+    return [file for _, file in sorted(found, key=lambda pair: -pair[0])]
+
+
+def other_folders(project):
+    """Return the other folders that have chats, with the newest chat of each. The newest comes first."""
+    here, found = project_folder("sessions", project), {}
+    for folder in here.parent.glob("*"):
+        files = sorted(folder.glob("*.jsonl"), key=lambda file: file.stat().st_mtime)
+        if folder == here or not files:
+            continue
+        try:
+            with open(files[-1], encoding="utf-8") as file:
+                text = json.loads(file.readline()).get("instructions", "")
+        except (OSError, ValueError, AttributeError):
+            continue
+        place = re.search(r"Folder: (.+?)\. Date: ", text)
+        if place and Path(place[1]).is_dir():
+            found[place[1]] = files[-1]
+    return sorted(found.items(), key=lambda pair: pair[1].stat().st_mtime, reverse=True)

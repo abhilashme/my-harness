@@ -1,5 +1,9 @@
+import shlex
+
 import pytest
 from test_loop import reply, text
+from test_modes import program, says, words
+from test_safety import project  # noqa: F401
 from test_sessions import run_cli
 
 from my_harness.context import chats_wish, model_wish
@@ -40,6 +44,15 @@ def test_the_tip_reaches_the_user_and_the_model(monkeypatch, tmp_path, capsys):
         ("Can you see our previous conversations? show the last chat", True),
         ("open the last session", True),
         ("what chats do I have", True),
+        ("I want to go to a previous chat", True),
+        ("go back to the chat about the game", True),
+        ("take me to our conversation on taxes", True),
+        ("can we continue where we left off yesterday?", True),
+        ("open the session from Monday", True),
+        ("find the chat where we fixed calc.py", True),
+        ("write a chat program", False),
+        ("start a session with the database", False),
+        ("explain what a session is", False),
         ("Add a chats table to the database", False),
         ("list the files in chats/", False),
         ("fix the session bug in login.py", False),
@@ -56,3 +69,38 @@ def test_chats_command(monkeypatch, tmp_path, capsys):
     run_cli(monkeypatch, [reply(text("ok"))])
     out = capsys.readouterr().out
     assert "No saved chats" in out and "first task  (this chat)" in out
+
+
+def old_chats(monkeypatch):
+    program(monkeypatch, says("a"), ["-p", "make a platform game"])
+    program(monkeypatch, says("b"), ["-p", "fix my taxes"])
+
+
+def test_plain_words_open_the_right_chat(monkeypatch, project, capsys):  # noqa: F811
+    old_chats(monkeypatch)
+    typed = ["go back to the chat about the game", "1", "faster"]
+    requests, _ = program(monkeypatch, says("ok"), typed=typed)
+    out = capsys.readouterr().out
+    assert "Continuing: make a platform game" in out and "fix my taxes" not in out
+    assert len(requests) == 1 and "platform game" in words(requests[0]) and "go back" not in words(requests[0])
+
+
+def test_enter_sends_the_message_to_the_agent(monkeypatch, project, capsys):  # noqa: F811
+    old_chats(monkeypatch)
+    requests, _ = program(monkeypatch, says("ok"), typed=["rename our session class", ""])
+    assert "no chat with these words" in capsys.readouterr().out
+    assert "rename our session class" in words(requests[0]) and "/sessions" not in words(requests[0])
+
+
+def test_chats_of_other_folders_are_named(monkeypatch, project, capsys):  # noqa: F811
+    old_chats(monkeypatch)
+    (project / "my other").mkdir()
+    monkeypatch.chdir(project / "my other")
+    requests, _ = program(monkeypatch, [], typed=["open my last chat", "no", "/sessions"])
+    out = capsys.readouterr().out
+    assert out.count(f"cd {shlex.quote(str(project.resolve()))} && my-harness -r") == 2 and not requests
+
+
+def test_the_model_knows_the_commands(monkeypatch, project):  # noqa: F811
+    requests, _ = program(monkeypatch, says("ok"), typed=["how do I use this?"])
+    assert "/undo" in requests[0]["system"]

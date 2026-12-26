@@ -5,6 +5,7 @@ import difflib
 import json
 import os
 import re
+import shlex
 import sys
 import traceback
 from datetime import datetime
@@ -18,11 +19,13 @@ except ImportError:  # Windows
 from .compaction import MIN_LIMIT
 from .context import (
     REPORT,
+    chats_wish,
     memory_news,
     news_after_resume,
     read_project_instructions,
     report,
     tip,
+    topic,
     unfinished,
     write_instructions,
 )
@@ -48,7 +51,7 @@ from .provider import (
 )
 from .question import Question, asks
 from .safety import MODES, Gate, Offer, clean, private, read_rule, visible
-from .sessions import Session, describe, project_folder, saved_sessions
+from .sessions import Session, about_topic, describe, other_folders, project_folder, saved_sessions
 from .skills import find_skills, list_skills
 from .subagent import Subagents
 from .tools import ToolError, Tools
@@ -314,7 +317,7 @@ def read_skills():
 def new_session(model, memory):
     """Start an empty chat, with the project's instructions, skills and memory of now."""
     agents_md, index, skills = read_project_instructions("."), memory.index(), read_skills()
-    instructions = write_instructions(".", model, agents_md, index, skills)
+    instructions = write_instructions(".", model, agents_md, index, skills, HELP)
     session = Session.new(".", model, instructions, agents_md, index)
     session.about["skills"] = skills
     return session
@@ -361,6 +364,15 @@ def find_session(args):
     if not choice.isdecimal() or not 1 <= int(choice) <= len(files[:LISTED]):
         raise HarnessError("That is not a number from the list. Nothing was opened.")
     return Session.open(files[int(choice) - 1])
+
+
+def show_other_folders():
+    """Each folder has its own chats, so an old chat can be in another one."""
+    others = other_folders(".")[:5]
+    if others:
+        print("Other folders have chats too. To open one, type /exit and run its command:")
+    for folder, newest in others:
+        print(f"     {visible(describe(newest))}\n       cd {visible(shlex.quote(folder))} && my-harness -r")
 
 
 def print_sessions(files, current=None):
@@ -566,6 +578,8 @@ def chat(agent, memory, gate, reach, servers, copies):
                 print("Type /help for the list.")
             elif is_command(line):
                 command(agent, line, memory, gate)
+            elif chats_wish(line) and chats.wish(line):
+                pass
             else:
                 memory.heard.append(line)
                 copies.begin(line)
@@ -597,7 +611,7 @@ def last_answer(agent):
 def run_typed(agent, text, chat=True):
     """Run what the user typed. If they want another model or an old chat, show how."""
     lines = tip(text, chat)
-    if not lines:
+    if not lines or (chat and chats_wish(text)):  # in a chat, the user saw the list already
         return agent.run_turn(text)
     show_notice(lines[0])
     return agent.run_turn(f"{text}\n\n{lines[1]}", typed=text)
@@ -672,6 +686,7 @@ class Chats:
         self.listed = files if everything else files[:LISTED]
         if not files:
             print("No saved chats in this folder yet.")
+            show_other_folders()
             return False
         print("Saved chats in this folder, the newest first:")
         print_sessions(self.listed, self.agent.session.path)
@@ -697,6 +712,29 @@ class Chats:
             self._open(old)
             self.agent.resume(news)
             print(f"Continuing: {title(old)}\nModel: {self.agent.model}")
+
+    def wish(self, text):
+        """The user asks for an old chat in plain words. Return True if no message for the model is left."""
+        here = self.agent.session.path
+        files = [file for file in saved_sessions(".") if file != here]
+        words = topic(text)
+        found = about_topic(files, words) if words else []
+        if found:
+            print(f"These saved chats fit '{visible(' '.join(words))}':")
+        elif files:
+            print("I found no chat with these words. " * bool(words) + "Your saved chats in this folder, the newest first:")
+        else:
+            print("There are no other saved chats in this folder.")
+        self.listed = (found or files)[:LISTED]
+        print_sessions(self.listed)
+        if not found:
+            show_other_folders()
+        if not files:
+            return read_line("Send your message to the agent? Type yes or no: ").lower() not in ("y", "yes")
+        value = read_line("Type a number to open a chat, or press Enter to send your message to the agent: ")
+        if value:
+            self.resume(value)
+        return bool(value)
 
     def _find(self, value):
         files = self.listed or saved_sessions(".")[:LISTED]
