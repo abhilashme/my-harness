@@ -64,8 +64,6 @@ def test_a_plain_yes_is_only_for_one_time(project):  # noqa: F811
         "python3 --out=/etc/x",
         "python3 app.py; cat .env",
         "python3 app.py && rm app.py",
-        "python3 app.py > out.txt",
-        "python3 $(cat x)",
         "python3 .e*",
         "python3 -c 'import os; os.environ'",
         "python3x app.py",
@@ -165,3 +163,84 @@ def test_the_choice_in_the_terminal(project, monkeypatch, capsys):  # noqa: F811
     assert "2. Yes, and do not ask again until I exit: all commands that start with: touch" in (
         capsys.readouterr().err
     )
+
+
+def after_yes(command):
+    """Does it still need a yes, after the user allowed python3?"""
+    gate = Gate(".")
+    gate.starts = [("python3",)]
+    return bool(gate.check("bash", {"command": command})[0])
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "timeout 5 python3 app.py",
+        "TERM=xterm COLUMNS=80 python3 app.py",
+        "env TERM=xterm python3 app.py",
+        "PYTHONPATH=. python3 app.py",
+        "python app.py",
+        "script -q /dev/null python3 app.py",
+        "python3 - <<'EOF'\nx = {1: '$HOME'}\nprint(\"a'b\")\nEOF",
+        "python3 << EOF | tail -3\nprint(1)\nEOF\necho ok",
+        'python3 app.py; echo "exit=$?"; echo $?',
+        'python3 -c "print(\'\\033[31m\', \\"x\\")"',
+        "python3 -c \"import os; print(os.environ.get('TERM'))\"",
+        "printf 'q' | python3 app.py",
+        "mkdir -p a/b && test -d a/b && python3 app.py",
+    ],
+)
+def test_what_only_surrounds_an_allowed_command_does_not_ask(project, command):  # noqa: F811
+    assert not after_yes(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "PATH=. python3 app.py",
+        "LD_PRELOAD=x python3 app.py",
+        "TERM=x rm app.py",
+        "timeout 5 rm app.py",
+        "env -i rm app.py",
+        "env",
+        "TERM=x",
+        "PYTHONPATH=/tmp python3 app.py",
+        "PYTHONPATH=. pytest --version",
+        "python3 - <<'EOF'\nopen('.env')\nEOF",
+        "python3 - <<'EOF'\nx\nEOF\nrm app.py",
+        "python3 - <<'EOF'; rm app.py\nx\nEOF",
+        "python3 - <<EOF\n$(rm app.py)\nEOF",
+        "python3 - <<EOF\n`rm app.py`\nEOF",
+        "python3 - <<-EOF\nx\n\tEOF\nrm app.py\nEOF",
+        "python3 - <<'EOF'\nx",
+        "bash <<'EOF'\nrm app.py\nEOF",
+        'python3 -c "open(\\".env\\")"',
+        'python3 -c "$(rm app.py)"',
+        "python3 -c \"import os; print(os.environ.get('TERM'), os.environ)\"",
+        "python3 -c \"import os; print(os.environ['AWS_KEY'])\"",
+        "test -v 'a[$(rm app.py)]'",
+        "printf -v PATH .",
+        "mkdir ../x",
+        "mkdir -p .git/hooks/pre-commit",
+        "if python3 app.py; then rm app.py; fi",
+        "for i in 1 2; do rm app.py; done",
+    ],
+)
+def test_what_does_more_than_the_allowed_command_asks(project, command):  # noqa: F811
+    assert after_yes(command)
+
+
+def test_a_complicated_form_goes_back_to_the_agent_one_time(project):  # noqa: F811
+    gate, asked = chooser(lambda offers: True)
+    run(gate, "python3 app.py > a.txt")
+    assert len(asked) == 1  # nothing was allowed for longer before
+    gate.starts = [("python3",)]
+    for _ in range(2):
+        with pytest.raises(ToolError, match="Send it again as simple commands"):
+            run(gate, "python3 app.py > a.txt")
+        assert len(asked) == 1
+        run(gate, "python3 app.py")
+        gate.sent_back = True
+        run(gate, "python3 app.py > a.txt")
+        assert len(asked) == 2
+        asked.pop()

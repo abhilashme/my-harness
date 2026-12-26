@@ -80,7 +80,7 @@ READ_ONLY = {
         + ("-o", "-a", "-print"),
     ),
 }
-HARMLESS = {"echo", "true", "false", "whoami", "which"}  # they open no files
+HARMLESS = {"echo", "true", "false", "whoami", "which", "sleep"}  # they open no files
 VERSIONS = {"python", "python3", "node", "npm", "uv", "git", "pytest", "ruff"}
 GIT = {
     "status": ("sb", ("--short", "--branch", "--porcelain")),
@@ -95,6 +95,41 @@ SEARCH = re.compile(r"\b(?:grep|rg|find)\b")
 USE_FIND = " To search or count in the project, use the find tool with text. It needs no yes."
 # They reach only the memory, which has its own checks, the user, or a helper that can only read.
 NO_FILES = {"remember", "recall", "forget", "ask", "subagent"}
+
+
+# TERM=xterm python3 game.py or timeout 5 python3 game.py runs only python3. PATH and others are not
+# here, because they can make another program run.
+SETTINGS = re.compile(
+    r"(?:TERM|COLUMNS|LINES|LANG|LC_ALL|NO_COLOR|CI|PYTHONUNBUFFERED|PYTHONDONTWRITEBYTECODE"
+    r"|PYTHONIOENCODING|SDL_VIDEODRIVER|SDL_AUDIODRIVER)=[\w.:-]*"
+)
+OWN_CODE = re.compile(r"PYTHONPATH=(?:\.|src|\./src)")  # only with a command that the user allowed
+SAFE_NAMES = r"['\"](?:TERM|COLUMNS|LINES|LANG|NO_COLOR|SDL_VIDEODRIVER|SDL_AUDIODRIVER)['\"]"
+SAFE_ENVIRON = re.compile(rf"\benviron(?:\.(?:get|setdefault|pop)\(|\[)\s*{SAFE_NAMES}")
+KEYWORDS = set("if then else elif fi for while until do done case esac select function time coproc [[ !".split())
+
+
+def unwrap(words):
+    """Take away what only surrounds a command. Return the command, and if its own code gets a path."""
+    rest, own = list(words), False
+    if rest[0] == "env" and len(rest) > 1 and "=" in rest[1]:
+        rest = rest[1:]
+    while rest:
+        if SETTINGS.fullmatch(rest[0]) or OWN_CODE.fullmatch(rest[0]):
+            own = own or bool(OWN_CODE.fullmatch(rest[0]))
+            rest = rest[1:]
+        elif rest[0] in ("timeout", "gtimeout") and len(rest) > 2 and re.fullmatch(r"[\d.]+[smh]?", rest[1]):
+            rest = rest[2:]
+        elif rest[:3] == ["script", "-q", "/dev/null"]:
+            rest = rest[3:]
+        else:
+            return rest, own
+    return list(words), False
+
+
+def is_special(command):
+    """os.environ.get('TERM') shows no secret, but os.environ can."""
+    return SPECIAL.search(SAFE_ENVIRON.sub(" ", command))
 
 
 # "All commands that start with rm" is too much to allow with one key. For these, the user can allow
@@ -142,6 +177,7 @@ class Gate:
         self.tell = tell  # shows a refusal, or what the judge said
         self.mode = mode  # one of MODES
         self.judge = judge  # gets the action and returns a verdict and a reason
+        self.sent_back = False  # the agent got one chance to write a command in a simple way
         self.refused = {}  # what goal mode could not do: the action, and what the user can allow
 
     def __call__(self, call):
@@ -172,7 +208,22 @@ class Gate:
                 reasons.append(f"The judge does not decide this. {why}")
         elif self.ask:
             reasons.append("The AI judge is off. To turn it on, type /permissions judge.")
+        unclear = any("So I cannot check each part" in reason for reason in reasons)
+        known = [start for start in self.starts if name == "bash" and start[0] in inputs["command"]]
+        if self.ask and unclear and known and not self.sent_back:
+            # You allowed this kind of command, so a complicated form should not cost you a question.
+            self.sent_back = True
+            raise ToolError(
+                f"Not run yet. {' '.join(visible(reason) for reason in reasons)} The user allowed "
+                f"commands that start with: {visible(shlex.join(known[0]))}. Send it again as simple "
+                "commands, one for each call, without this part. The output and the exit code come "
+                "back to you anyway. If the user wants exactly this command, or if there is no "
+                f"simple way, send the same command again now. Then the user gets a question.{hint}"
+            )
+        self.sent_back = False
         if self.ask:
+            if known:
+                reasons.append(f"You allowed {visible(shlex.join(known[0]))}, but this command does more.")
             answer = self.ask(self.describe(name, inputs), reasons, self.offers(name, inputs))
             if isinstance(answer, Offer):
                 self.remember(answer)
@@ -190,7 +241,7 @@ class Gate:
         )
         why = " ".join(visible(reason) for reason in reasons)
         self.tell(f"[Refused, because nobody is here to say yes. {why} {how}]")
-        if any("So I cannot check each part" in reason for reason in reasons):
+        if unclear:
             # Only the form is the problem. Simple commands go through the same check.
             raise ToolError(
                 f"Refused: {why} Send it again as simple commands, one for each call, without this "
@@ -225,7 +276,7 @@ class Gate:
         command, found = inputs["command"].strip(), []
         try:
             parts, folders = split_command(command), [self.folder]
-            asked = [w for w, patterns in parts if self._check_words(w, patterns, folders)]
+            asked = [unwrap(w)[0] for w, patterns in parts if self._check_part(command, w, patterns, folders)]
         except Unclear:
             asked = []
         starts = tuple(dict.fromkeys(start_of(words) for words in asked))
@@ -253,7 +304,7 @@ class Gate:
 
     def _harmless_names(self, command):
         """May the user allow this for longer? Not if it names a secret or a file that runs later."""
-        if self.too_wide or strange_letters(command) or SPECIAL.search(command):
+        if self.too_wide or strange_letters(command) or is_special(command):
             return False
         words, used, folders = self._names(command)
         return not any(self._sensitive(word, folders, inside=False) for word in words | used)
@@ -305,7 +356,7 @@ class Gate:
             split_command(command, strict=False)
         except Unclear as error:
             return f"{error} So it can hide the name of a file."
-        if SPECIAL.search(command):
+        if is_special(command):
             return "it can show secrets, or set up something that runs later."
         words, used, folders = self._names(command)
         for word in sorted(words | used):
@@ -317,7 +368,9 @@ class Gate:
         """All words that can name a file, those that can mean a whole folder, and the folders."""
         # Look for names of files everywhere, also inside quotes: python -c "open('.env')".
         joined = re.sub(r"['\"]", "", command)
-        words = {w for text in (joined, command) for w in re.split(r"[\s;|&<>()'\",=:@]+", text)}
+        # "open(\\".env\\")" names .env too.
+        plain = joined.replace("\\", "")
+        words = {w for text in (joined, command, plain) for w in re.split(r"[\s;|&<>()'\",=:@]+", text)}
         words |= {w for word in words for w in re.split(r"[\[\]]", word)}
         moves = re.findall(r"\bcd\s+([^\s;|&<>()]+)", joined)
         folders = [self.folder]
@@ -477,20 +530,25 @@ class Gate:
         reasons, ways = list(notes), []
         folders = [self.folder]  # where the command can be. A cd adds a folder
         for words, patterns in parts:
-            if words == self.exact or any(words[: len(rule)] == rule for rule in self.allowed):
-                continue
-            if any(tuple(words[: len(start)]) == start for start in self.starts):
-                reason = self._check_allowed(command, words, patterns, folders)
-                if not reason:
-                    continue
+            if reason := self._check_part(command, words, patterns, folders):
                 reasons.append(reason)
-                ways.append(shlex.quote(visible(shlex.join(words))))
-                continue
-            reason = self._check_words(words, patterns, folders)
-            if reason:
-                reasons.append(reason)
-                ways.append(shlex.quote(visible(shlex.join(words))))
+                ways.append(shlex.quote(visible(shlex.join(unwrap(words)[0]))))
         return reasons, ways if len(reasons) == len(ways) else []
+
+    def _check_part(self, command, words, patterns, folders):
+        """Return why one simple command needs a yes, or None."""
+        inner, own_code = unwrap(words)
+        for form in (words, inner):
+            if form == self.exact or any(form[: len(rule)] == rule for rule in self.allowed):
+                return None
+        for form in (words, inner):
+            # python and python3 are the same program for this: both run any code.
+            names = {form[0], "python3" if form[0] == "python" else form[0]}
+            if any(start[0] in names and tuple(form[1 : len(start)]) == start[1:] for start in self.starts):
+                return self._check_allowed(command, form, patterns, folders)
+        if own_code:
+            return f"'{visible(words[0])}' can change which code runs."
+        return self._check_words(inner, patterns, folders)
 
     def _check_allowed(self, command, words, patterns, folders):
         """The user allowed this start of a command. That is no yes for secrets or other folders."""
@@ -522,6 +580,14 @@ class Gate:
                 return f"'{name}' gets a pattern. {error}"
             if set(name) & set("*?["):
                 return "The name of the command is a pattern."
+        if name == "printf" and rest and not rest[0].startswith("-"):  # -v can change PATH
+            return None
+        if name == "test" and "-v" not in rest and all(re.fullmatch(r"[\w./=!-]*", word) for word in rest):
+            return None
+        if name == "mkdir" and rest and all(word == "-p" or word[0] != "-" for word in rest if word):
+            # The write tool makes folders in the project too, without a question.
+            paths = [word for word in rest if word != "-p"]
+            return next(filter(None, (self._check_path(p, folders) or self._check_change(p) for p in paths)), None)
         if name == "cd":
             if len(rest) != 1 or rest[0].startswith("-"):
                 return "This cd can leave the project."
@@ -664,7 +730,7 @@ def split_command(command, strict=True):
     strict=False, raise it only for what can hide the name of a file, such as $ or \\.
     """
     parts, words, word, patterns, quote = [], [], None, False, ""
-    i = 0
+    i, stops, quoted_word = 0, "", False  # stops: the last line of a text that follows: <<'EOF'
 
     def end_word():
         nonlocal word
@@ -676,6 +742,8 @@ def split_command(command, strict=True):
         nonlocal words, patterns
         end_word()
         if words:
+            if strict and words[0] in KEYWORDS:
+                raise Unclear(f"It contains a loop or a condition: {words[0]}.")
             parts.append((words, patterns))
         words, patterns = [], False
 
@@ -683,9 +751,29 @@ def split_command(command, strict=True):
         char, rest = command[i], command[i:]
         if char != "\n" and char != "\t" and visible(char) != char:
             raise Unclear("It contains hidden characters.")
+        if stops and char == "\n":
+            if quote:
+                raise Unclear("A quote is not closed.")
+            end_command()
+            body, end, _ = f"{rest}\n".partition(f"\n{stops}\n")
+            hidden = any(visible(c) != c for c in body if c not in "\n\t")
+            if not end or hidden or (not quoted_word and re.search(r"[$`\\]", body)):
+                raise Unclear("It contains a text with <<.")
+            i += len(body) + len(end) - 1  # the text is only input, and it is the last line break
+            stops = ""
+            continue
         if quote:
             if char == quote:
                 quote = ""
+            elif strict and quote == '"' and rest.startswith("$?"):
+                word += "$?"  # the number of the last exit code
+                i += 2
+                continue
+            elif strict and quote == '"' and re.match(r"\\[^\n]", rest):
+                # Inside "...", bash removes the \ only before these four letters.
+                word += rest[1] if rest[1] in '$`"\\' else rest[:2]
+                i += 2
+                continue
             elif quote == '"' and char in "$`\\":
                 raise Unclear(f"It contains {char}, which can hide another action.")
             else:
@@ -699,6 +787,15 @@ def split_command(command, strict=True):
                 word = None  # the number belongs to the >
             end_word()
             i += len(match[0])
+            continue
+        elif not stops and (match := re.match(r"<< *(['\"]?)([A-Za-z_]\w*)\1(?=[\s;|&]|$)", rest)):
+            end_word()
+            quoted_word, stops = bool(match[1]), match[2]
+            i += len(match[0])
+            continue
+        elif strict and re.match(r"\$\?(?=[\s;|&]|$)", rest):
+            word = (word or "") + "$?"
+            i += 2
             continue
         elif match := re.match(r"&&|\|\||[;\n]|\|(?!&)", rest):
             end_command()
@@ -718,8 +815,8 @@ def split_command(command, strict=True):
             patterns = patterns or char in "*?["
             word = (word or "") + char
         i += 1
-    if quote:
-        raise Unclear("A quote is not closed.")
+    if quote or stops:
+        raise Unclear("A quote or a text with << is not closed.")
     end_command()
     if not parts:
         raise Unclear("It is empty.")

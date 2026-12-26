@@ -775,3 +775,18 @@ each turn, but the program sent it back to work until all 10 turns were used.
   again as simple commands. Each of them goes through the same safety check.
 - **What it does not solve:** the agent can give up although another allowed way exists. Then start the
   goal again and name that way.
+
+### Later addition: an allowed command stays allowed when something surrounds it
+
+After "do not ask again" for `python3`, the program still asked about `TERM=xterm python3 game.py`,
+`timeout 5 python3 game.py` and many more. It compared only the first word.
+
+- **The check now looks inside.** It takes away harmless settings such as `TERM=`, `timeout 5`, and text that
+  the command only reads (`python3 - <<'EOF'`). Then it checks what is left. `timeout 5 rm x` still asks.
+- **Settings that can change which program runs still ask**, such as `PATH=` and `LD_PRELOAD=`.
+- **Harmless helpers no longer ask:** `printf`, `sleep`, `test`, and `mkdir` inside the project.
+- **A command that is too complicated to check goes back to the agent one time**, if you allowed a part of
+  it. The agent then sends simple commands. Only if it sends the same one again, you get the question.
+- **How we tested it:** a list of tricks, and 4,500 random commands that we also gave to the real bash. Bash
+  never ran a command that the check did not see.
+- **What it does not solve:** `rm`, `chmod` and similar commands still ask, also next to an allowed command.

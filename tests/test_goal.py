@@ -222,16 +222,16 @@ def test_uvx_tests_in_a_project_miss_the_project(monkeypatch, project):  # noqa:
         run_cli(monkeypatch, [], "--goal", "Make it", "--verify", "uvx pytest -q")
 
 
-def refused(command="sleep 3"):
+def refused(command="node a.js"):
     return reply(call("1", "bash", command=command))
 
 
 def test_a_blocked_goal_stops_and_shows_the_way(monkeypatch, project, capsys):  # noqa: F811
-    replies = [refused(), said("GOAL BLOCKED\nI need sleep 3.")]
+    replies = [refused(), said("GOAL BLOCKED\nI need node a.js.")]
     goal(monkeypatch, replies, "--permissions", "ask", code=1)
     out = capsys.readouterr().out
     assert out.startswith("NOT DONE (1 turn,") and "Stopped early" in out
-    assert "\n  sleep 3\n" in out and "--allow sleep" in out and "I need sleep 3." in out
+    assert "\n  node a.js\n" in out and "--allow node" in out and "I need node a.js." in out
 
 
 def test_a_goal_without_progress_after_a_refusal_stops(monkeypatch, project, capsys):  # noqa: F811
@@ -262,13 +262,13 @@ def test_a_secret_gets_no_way_to_allow_it(monkeypatch, project, capsys):  # noqa
 
 def test_the_shown_way_works_in_a_chat(monkeypatch, project, capsys, requests):  # noqa: F811
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
-    lines = iter(["/goal Make it", "/allow sleep", "/goal Make it", "/exit"])
+    lines = iter(["/goal Make it", "/allow node", "/goal Make it", "/exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
-    replies = [refused("sleep 0"), said("GOAL BLOCKED"), refused("sleep 0"), said(CLAIM), said("VERDICT: DONE")]
+    replies = [refused("node a.js"), said("GOAL BLOCKED"), refused("node a.js"), said(CLAIM), said("VERDICT: DONE")]
     run_cli(monkeypatch, replies, "--permissions", "ask")
     out = capsys.readouterr().out
-    assert "  /allow sleep\n" in out and "up arrow" in out and "\nDONE (1 turn" in out
-    assert "now allows commands that start with: sleep" in last(requests[2])
+    assert "  /allow node\n" in out and "up arrow" in out and "\nDONE (1 turn" in out
+    assert "now allows commands that start with: node" in last(requests[2])
 
 
 def test_a_complicated_command_may_come_again_as_simple_ones(monkeypatch, project, capsys, requests):  # noqa: F811
