@@ -186,6 +186,23 @@ def test_a_change_between_two_failures_counts(monkeypatch, project, capsys):  # 
     assert program(monkeypatch, [*replies, *says("done")], ["-p", "x"])[1] == 0
 
 
+def only_plans():
+    return reply(text(""), stop="max_tokens")
+
+
+def test_a_model_that_only_plans_gets_a_push(monkeypatch, project, capsys):  # noqa: F811
+    replies = [only_plans(), only_plans(), write("game.py", "x"), *says("done")]
+    requests, code = program(monkeypatch, replies, ["-p", "make a game"])
+    assert code == 0 and "Stop planning" in words(requests[1])
+    requests, code = program(monkeypatch, [only_plans() for _ in range(9)], ["-p", "make a game"])
+    assert len(requests) == 3 and code == 1
+
+
+def test_calls_that_were_cut_off_are_not_failures(monkeypatch, project, capsys):  # noqa: F811
+    replies = [reply(call(str(n), "write"), stop="max_tokens") for n in range(4)]
+    assert program(monkeypatch, [*replies, *says("done")], ["-p", "x"])[1] == 0
+
+
 # Errors
 
 

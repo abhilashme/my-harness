@@ -134,7 +134,7 @@ def test_a_cost_before_the_first_message_is_not_lost(tmp_path):
 def test_effort(monkeypatch, project, capsys):  # noqa: F811
     monkeypatch.setattr(cli, "effort_levels", lambda client, model: [] if model == "new/one" else ["low"])
     sent = run_cli(monkeypatch, [paid(1, 1)], "--effort", "low", "--model", HAIKU, "-p", "x")[0]
-    assert sent["extra_body"] == {"output_config": {"effort": "low"}} and sent["max_tokens"] == 8000
+    assert sent["extra_body"] == {"output_config": {"effort": "low"}} and sent["max_tokens"] == 20_000
     capsys.readouterr()
     sent = run_cli(monkeypatch, [paid(1, 1)], "--effort", "max", "--model", "new/one", "-p", "x")[0]
     assert sent["max_tokens"] == 20_000 and "no effort levels" in capsys.readouterr().err

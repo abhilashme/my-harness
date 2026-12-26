@@ -11,10 +11,9 @@ BASE_URL = "https://openrouter.ai/api"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 JUDGE_MODEL = "typesafe/jev-1.16"  # it writes no text, and only picks one of our answers
-MAX_TOKENS = 8000  # the longest single reply
+# The longest single reply, with the thinking. The client library refuses much more without streaming.
+MAX_TOKENS = 20_000
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
-# With more effort, the model thinks longer, and that counts as a part of the reply.
-LONG_THINKING, LONG_TOKENS = {"high", "xhigh", "max"}, 20_000
 
 # OpenRouter runs this search on its own servers and charges for it, even with a free model.
 WEB_SEARCH = {
@@ -116,8 +115,6 @@ def ask_model(
 ):
     """Send the whole conversation and return one reply. by says who asks, for the log."""
     effort = getattr(client, "effort", None) if by != "judge" else None
-    if effort in LONG_THINKING:
-        max_tokens = max(max_tokens, LONG_TOKENS)
     request = {"model": model, "max_tokens": max_tokens, "messages": messages}
     extra = {}
     if compact:

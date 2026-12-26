@@ -560,8 +560,7 @@ The agent grows through files. The formats are those of Claude Code.
   | Claude Haiku 5.5 | 1,790 | 1,340 | 2,239 | 13,427 |
   | Nemotron 3.5 Lightning | no clear effect at any level | | | |
 
-- **From `high` on, one reply can have 20,000 tokens** and not 8,000, because the thinking counts as a part of
-  the reply.
+- **One reply can have 20,000 tokens**, because the thinking counts as a part of the reply.
 
 #### JSON
 
@@ -680,3 +679,12 @@ We broke the agent on purpose in about 30 ways. Most cases held. These seven did
 - **The lock needs macOS or Linux.** On Windows, two windows can still open the same chat.
 - **What no program can solve:** a model can give a wrong answer that looks right. A check that does not
   depend on the model helps: `--goal` with `--verify`.
+
+#### A big task: the model planned until its reply was full
+
+The request for a game ended two times without a file. The limit was 8,000 tokens for one reply, and Claude
+Haiku used all of them to plan. Then the harness stopped.
+
+- **The limit is now 20,000 tokens** at every effort.
+- **If the model only planned, the program tells it to start**, at most two times, and to write long files in
+  parts. In a live test with a very small limit, Haiku then wrote the file.

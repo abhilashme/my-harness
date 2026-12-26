@@ -10,6 +10,11 @@ from .question import PLAIN_QUESTION, asks
 from .tools import ToolError, check_inputs
 
 SHORT_ANSWER = 600  # characters
+PUSHES = 2  # for a model that plans until its reply is full
+ONLY_PLANNED = (
+    "[Your reply hit the length limit before you did anything. Stop planning. Do one small step now "
+    "with a tool. Write a long file in parts: first at most 150 lines, then add the next part with edit.]"
+)
 SAME_FAILURES = 3  # the same action with the same inputs
 SAME_RESULTS = 6  # the same actions with the same results, one after the other
 MAX_TURNS = 50  # answers of the model for one task. Stops a model that never finishes
@@ -224,6 +229,7 @@ class Agent:
         used = set()  # the tools that ran for this task
         reminded = not self.alone
         repeats = Repeats()
+        pushes = 0
         for _ in range(self.max_turns):
             # Every tool call has its result here, so a summary cannot separate them.
             if self._too_long():
@@ -245,6 +251,11 @@ class Agent:
             used |= {call["name"] for call in calls}
             if not calls:
                 answer = "\n".join(b["text"] for b in blocks if b["type"] == "text")
+                if cut_off and not answer.strip() and pushes < PUSHES:
+                    pushes += 1
+                    self.tell("[The model only planned and wrote nothing. I ask it to start]")
+                    self._add("user", ONLY_PLANNED)
+                    continue
                 if not reminded and self._only_asked(answer, used):
                     reminded = True
                     self._add("user", f"[{PLAIN_QUESTION}]")
@@ -256,7 +267,8 @@ class Agent:
             try:
                 for call in calls:
                     results.append(self._answer(call, cut_off))
-                repeats.see(calls, results)
+                if not cut_off:  # a call that was cut off did not run, so it did not fail
+                    repeats.see(calls, results)
             finally:
                 # After Ctrl-C, the calls that did not finish still need an answer.
                 for call in calls[len(results) :]:
@@ -286,7 +298,8 @@ class Agent:
         self.show(call)
         try:
             if cut_off:
-                raise ToolError("Not run: your reply hit the length limit. Send a shorter call.")
+                raise ToolError("Not run: your reply hit the length limit. Send a shorter call. Write a long "
+                    "file in parts: first at most 150 lines, then add the next part with edit.")
             if call["name"] not in self.tools:
                 known = ", ".join(self.tools) or "none"
                 raise ToolError(f"There is no tool '{call['name']}'. Available tools: {known}.")
