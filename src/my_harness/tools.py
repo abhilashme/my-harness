@@ -87,7 +87,8 @@ BASH = manual(
     "Run a bash command and return its output. Simple commands that only read run at once. All "
     "others need a yes from the user, also those with $, > or &, and loops. Every command "
     "starts in the project folder, and nobody can type input. Use it to run programs and tests. Do "
-    "not use it for files: use read, edit and write. Do not search with grep, rg, find or ls: use "
+    "not use it for files: use read, edit and write. To try some Python code, make no file in /tmp: "
+    "send python3 - <<'EOF' with the code. Do not search with grep, rg, find or ls: use "
     "the find tool.",
     {"command": ("string", "The command to run")},
     {"timeout": ("integer", f"Seconds before it is stopped. Default: 120. Maximum: {MAX_TIMEOUT}")},

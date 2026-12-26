@@ -41,7 +41,10 @@ def test_one_answer_covers_the_kind_of_command(project):  # noqa: F811
 
 def test_one_answer_for_exactly_this_command(project):  # noqa: F811
     gate, asked = chooser(lambda offers: offers[-1])
-    run(gate, "rm app.py", "rm app.py ", 'echo "$HOME" > a.txt', 'echo "$HOME" > a.txt')
+    gate.sent_back = ['echo "$HOME" > a.txt']  # the agent had its chance to write it in a simple way
+    run(gate, "rm app.py", "rm app.py ")
+    gate.sent_back = ['echo "$HOME" > a.txt']
+    run(gate, 'echo "$HOME" > a.txt', 'echo "$HOME" > a.txt')
     assert asked == [["exactly this command"]] * 2
     run(gate, "rm app.py src")
     assert len(asked) == 3
@@ -230,17 +233,36 @@ def test_what_does_more_than_the_allowed_command_asks(project, command):  # noqa
     assert after_yes(command)
 
 
-def test_a_complicated_form_goes_back_to_the_agent_one_time(project):  # noqa: F811
+HELPER = "cat > /tmp/search.py <<'EOF'\nimport app\nEOF\ntimeout 500 python3 /tmp/search.py"
+
+
+def test_a_complicated_form_goes_back_to_the_agent_first(project):  # noqa: F811
     gate, asked = chooser(lambda offers: True)
-    run(gate, "python3 app.py > a.txt")
-    assert len(asked) == 1  # nothing was allowed for longer before
+    with pytest.raises(ToolError, match="use the write or edit tool"):
+        run(gate, HELPER)
+    assert not asked
+    run(gate, HELPER)  # the same again, so the user decides
+    assert len(asked) == 1
     gate.starts = [("python3",)]
-    for _ in range(2):
-        with pytest.raises(ToolError, match="Send it again as simple commands"):
-            run(gate, "python3 app.py > a.txt")
-        assert len(asked) == 1
-        run(gate, "python3 app.py")
-        gate.sent_back = True
-        run(gate, "python3 app.py > a.txt")
-        assert len(asked) == 2
-        asked.pop()
+    for _ in range(3):  # each new helper gets a simple form, and no question
+        with pytest.raises(ToolError, match="The user allowed commands that start with: python3"):
+            run(gate, HELPER)
+        run(gate, "python3 - <<'EOF'\nimport app\nEOF")
+    assert len(asked) == 1
+
+
+def test_a_named_secret_goes_to_the_user_at_once(project):  # noqa: F811
+    gate, asked = chooser(lambda offers: False)
+    for command in ("cat .env > /tmp/a", "cat $(echo .env)", "env > /tmp/a"):
+        with pytest.raises(ToolError, match="user said no"):
+            run(gate, command)
+    assert len(asked) == 3
+
+
+def test_an_agent_that_finds_no_simple_way_reaches_the_user(project):  # noqa: F811
+    gate, asked = chooser(lambda offers: True)
+    for name in "ab":
+        with pytest.raises(ToolError):
+            run(gate, f"echo x > /tmp/{name}")
+    run(gate, "echo x > /tmp/c")
+    assert len(asked) == 1

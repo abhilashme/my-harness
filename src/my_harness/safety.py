@@ -177,7 +177,7 @@ class Gate:
         self.tell = tell  # shows a refusal, or what the judge said
         self.mode = mode  # one of MODES
         self.judge = judge  # gets the action and returns a verdict and a reason
-        self.sent_back = False  # the agent got one chance to write a command in a simple way
+        self.sent_back = []  # commands that the agent can write in a simple way
         self.refused = {}  # what goal mode could not do: the action, and what the user can allow
 
     def __call__(self, call):
@@ -197,6 +197,8 @@ class Gate:
         hint = USE_FIND if name == "bash" and SEARCH.search(inputs["command"]) else ""
         reasons, ways = self.check(name, inputs)
         if not reasons:
+            if name == "bash":
+                self.sent_back = []
             return
         if self.mode == "judge":
             if personal := self.only_user(name, inputs):
@@ -210,17 +212,24 @@ class Gate:
             reasons.append("The AI judge is off. To turn it on, type /permissions judge.")
         unclear = any("So I cannot check each part" in reason for reason in reasons)
         known = [start for start in self.starts if name == "bash" and start[0] in inputs["command"]]
-        if self.ask and unclear and known and not self.sent_back:
-            # You allowed this kind of command, so a complicated form should not cost you a question.
-            self.sent_back = True
-            raise ToolError(
-                f"Not run yet. {' '.join(visible(reason) for reason in reasons)} The user allowed "
-                f"commands that start with: {visible(shlex.join(known[0]))}. Send it again as simple "
-                "commands, one for each call, without this part. The output and the exit code come "
-                "back to you anyway. If the user wants exactly this command, or if there is no "
-                f"simple way, send the same command again now. Then the user gets a question.{hint}"
+        command = inputs.get("command", "")
+        again = command in self.sent_back or len(self.sent_back) > 1
+        if self.ask and unclear and not again and not self._names_secret(command):
+            # A complicated form should not cost the user a question, if a simple one does the same.
+            self.sent_back.append(command)
+            allowed = "".join(
+                f"The user allowed commands that start with: {visible(shlex.join(start))}. " for start in known[:1]
             )
-        self.sent_back = False
+            raise ToolError(
+                f"Not run yet. {' '.join(visible(reason) for reason in reasons)} "
+                f"{allowed}Do the same in a simple way:\n"
+                "- To make or change a file, use the write or edit tool, in the project and not in /tmp.\n"
+                "- To try some Python code, no file is necessary: python3 - <<'EOF' ... EOF\n"
+                "- Send simple commands, one for each call. The output and the exit code come back to "
+                "you anyway.\nIf the user wants exactly this command, or if there is no simple way, send "
+                f"the same command again now. Then the user gets a question.{hint}"
+            )
+        self.sent_back = []
         if self.ask:
             if known:
                 reasons.append(f"You allowed {visible(shlex.join(known[0]))}, but this command does more.")
@@ -288,6 +297,14 @@ class Gate:
                 found.append(Offer(f"all commands that start with: {names}", starts))
             self.starts = before
         return [*found, Offer("exactly this command", exact=command)]
+
+    def _names_secret(self, command):
+        """The user must see such a command at once. A pattern such as .* is often only a search text."""
+        if self.too_wide or strange_letters(command) or is_special(command):
+            return True
+        words, used, folders = self._names(command)
+        found = (self._sensitive(word, folders, inside=False) for word in words | used)
+        return any(reason and not reason.startswith("the pattern") for reason in found)
 
     def _ways(self, name, inputs):
         """What the user can type after /allow, so that this action runs. Empty if nothing is enough."""

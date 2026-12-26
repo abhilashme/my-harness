@@ -785,8 +785,11 @@ After "do not ask again" for `python3`, the program still asked about `TERM=xter
   the command only reads (`python3 - <<'EOF'`). Then it checks what is left. `timeout 5 rm x` still asks.
 - **Settings that can change which program runs still ask**, such as `PATH=` and `LD_PRELOAD=`.
 - **Harmless helpers no longer ask:** `printf`, `sleep`, `test`, and `mkdir` inside the project.
-- **A command that is too complicated to check goes back to the agent one time**, if you allowed a part of
-  it. The agent then sends simple commands. Only if it sends the same one again, you get the question.
+- **A command that is too complicated to check goes back to the agent first.** The agent then uses the
+  write tool or simple commands. You get the question if it sends the same one again, or after two such
+  commands in a row. A command that names a secret file goes to you at once.
+- **Helper scripts in `/tmp` were the main reason for questions.** They are outside the project and new each
+  time. Now the agent sends such code directly to `python3`, without a file.
 - **How we tested it:** a list of tricks, and 4,500 random commands that we also gave to the real bash. Bash
   never ran a command that the check did not see.
 - **What it does not solve:** `rm`, `chmod` and similar commands still ask, also next to an allowed command.

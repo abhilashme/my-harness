@@ -129,8 +129,12 @@ c&#1072;t app.py
 def test_secrets_and_files_that_run_later_never_reach_the_judge(command):
     command = command.replace("&#1072;", "\u0430")
     gate, asked = gate_with("allow", user=False)
-    with pytest.raises(ToolError, match="user said no"):
+    with pytest.raises(ToolError, match="user said no|Not run yet") as error:
         gate(bash(command))
+    if "Not run yet" in str(error.value):  # the agent can write it in a simple way first
+        assert not asked
+        with pytest.raises(ToolError, match="user said no"):
+            gate(bash(command))
     assert [who for who, _ in asked] == ["user"]
 
 
