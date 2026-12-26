@@ -6,6 +6,7 @@ from datetime import datetime
 import anthropic
 
 from .cost import record
+from .progress import WHO, Waiting
 
 BASE_URL = "https://openrouter.ai/api"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
@@ -136,7 +137,8 @@ def ask_model(
         request["tools"] = tools
     check_budget(client, by)
     try:
-        reply = client.messages.create(**request)
+        with Waiting(WHO.get(by, WHO["agent"])):
+            reply = client.messages.create(**request)
         pay(client, by, model, reply.usage, effort)
         return reply
     except anthropic.AuthenticationError:
@@ -176,7 +178,8 @@ def decide(client, model, state, question):
     check_budget(client)
     body = {"model": model, "state": state, "questions": {"answer": question}}
     try:
-        reply = client.post("/v1/decisions", cast_to=object, body=body, options={"timeout": 30})
+        with Waiting(WHO["judge"]):
+            reply = client.post("/v1/decisions", cast_to=object, body=body, options={"timeout": 30})
     except anthropic.APIError as error:
         raise HarnessError(f"{model} gave no decision: {error}")
     pay(client, "judge", model, reply.get("usage"))

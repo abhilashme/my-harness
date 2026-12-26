@@ -10,6 +10,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import progress
 from .provider import HarnessError, Unfinished, calls, spent
 from .safety import Unclear, split_command, visible
 from .tools import OUTSIDE_PROJECT, ToolError, misses_project
@@ -110,7 +111,7 @@ class Goal:
         try:
             done, turns, text = self._turns()
         finally:
-            client.budget = None
+            client.budget, progress.goal = None, ""
         cost = f"{turns} turn{'s' if turns > 1 else ''}, ${spent(client) - before:.4f}"
         if any(call["cost"] is call["billed"] is None for call in calls(client)[first:]):
             cost += " or more, because OpenRouter gave no price for some requests"
@@ -152,6 +153,7 @@ class Goal:
         reason = answer = ""
         for turn in range(1, self.max_turns + 1):
             self.tell(f"[Goal: turn {turn} of {self.max_turns}]")
+            progress.goal = f"Goal, turn {turn} of {self.max_turns}"
             try:
                 answer = self.agent.run_turn(message, typed)
                 reason = self._problem(answer)

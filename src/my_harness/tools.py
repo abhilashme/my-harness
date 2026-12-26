@@ -16,6 +16,7 @@ from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
+from .progress import Waiting
 from .provider import KEY_VARIABLE
 
 MAX_OUTPUT = 30_000  # characters returned by one tool call
@@ -301,7 +302,8 @@ class Tools:
             start_new_session=True,  # lets us stop the command and everything it started
         )
         try:
-            output, _ = process.communicate(timeout=timeout)
+            with Waiting("Running a command"):
+                output, _ = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             self._stop(process)
             raise ToolError(

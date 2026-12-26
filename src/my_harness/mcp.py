@@ -17,6 +17,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .progress import Waiting
 from .provider import KEY_VARIABLE, HarnessError
 from .safety import visible
 from .sessions import project_folder
@@ -153,7 +154,8 @@ class Server:
 
     def call(self, tool, inputs):
         try:
-            answer = self.request("tools/call", {"name": tool, "arguments": inputs}, CALL_TIME)
+            with Waiting(f"Waiting for {visible(self.name)}"):
+                answer = self.request("tools/call", {"name": tool, "arguments": inputs}, CALL_TIME)
         except ServerError as error:
             raise ToolError(f"The MCP server '{self.name}' did not do this call: {error}")
         text = shorten(read_result(answer))

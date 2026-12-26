@@ -24,6 +24,7 @@ All 15 are done.
 - `goal.py`: goal mode, for work without you.
 - `undo.py`: keeps the old text of each file, for `/undo`.
 - `key.py`: finds the OpenRouter key, and keeps it in Keychain.
+- `progress.py`: the line with moving dots while you wait.
 - `judge.py`: the AI judge, and its rules.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `skills.py`: finds the skills of the project.
@@ -745,3 +746,14 @@ Each saved chat already held the cost of its requests, but no command showed it.
 - **Start options do not come along.** An `--allow` that you gave for one project must not count in another.
 - **If the folder is gone, you see the chat and its cost, but you cannot open it.**
 - **`my-harness -c` and `-r` still use only the folder where you are.**
+
+### Later addition: a sign that it works
+
+A long wait without a new line looked like a crash. Now a line with moving dots counts the seconds:
+`Goal, turn 1 of 10: thinking... 42s`.
+
+- **It shows what the program waits for:** the model, the judge, a subagent, a summary, a command or an MCP server.
+- **It disappears at the end of the wait**, so your screen keeps only the real steps.
+- **Only a person at a terminal sees it.** In a file or a script, nothing changes.
+- **What it does not tell:** how long the work will still take. Nobody knows that. The seconds show that the
+  program is alive, and not that the model makes progress.
