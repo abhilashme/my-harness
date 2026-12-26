@@ -10,7 +10,7 @@ from my_harness import cli
 from my_harness.goal import read_goal, read_verdict
 from my_harness.provider import HarnessError
 from my_harness.safety import Gate
-from my_harness.tools import Tools
+from my_harness.tools import ToolError, Tools
 
 CLAIM = "GOAL DONE\nI wrote app.py and ran the test: 1 passed."
 
@@ -220,3 +220,78 @@ def test_uvx_tests_in_a_project_miss_the_project(monkeypatch, project):  # noqa:
     assert "uv run" not in tools.bash("uvx() { false; }; uvx --with-editable . pytest -q")
     with pytest.raises(SystemExit, match="Not started. .*uv run pytest -q"):
         run_cli(monkeypatch, [], "--goal", "Make it", "--verify", "uvx pytest -q")
+
+
+def refused(command="sleep 3"):
+    return reply(call("1", "bash", command=command))
+
+
+def test_a_blocked_goal_stops_and_shows_the_way(monkeypatch, project, capsys):  # noqa: F811
+    replies = [refused(), said("GOAL BLOCKED\nI need sleep 3.")]
+    goal(monkeypatch, replies, "--permissions", "ask", code=1)
+    out = capsys.readouterr().out
+    assert out.startswith("NOT DONE (1 turn,") and "Stopped early" in out
+    assert "\n  sleep 3\n" in out and "--allow sleep" in out and "I need sleep 3." in out
+
+
+def test_a_goal_without_progress_after_a_refusal_stops(monkeypatch, project, capsys):  # noqa: F811
+    replies = [refused(), said("I cannot."), said("I still cannot.")]
+    goal(monkeypatch, replies, "--permissions", "ask", code=1)
+    assert capsys.readouterr().out.startswith("NOT DONE (2 turns,")
+
+
+def test_a_refusal_does_not_stop_an_agent_that_works(monkeypatch, project, capsys):  # noqa: F811
+    work = [reply(call(str(n), "write", path="new.txt", content=str(n))) for n in (2, 3)]
+    replies = [refused(), said("Later."), work[0], said("Later."), work[1], said(CLAIM), said("VERDICT: DONE")]
+    goal(monkeypatch, replies, "--permissions", "ask", code=0)
+    assert capsys.readouterr().out.startswith("DONE (3 turns,")
+
+
+def test_blocked_without_a_refusal_does_not_count(monkeypatch, project, capsys):  # noqa: F811
+    replies = [said("GOAL BLOCKED\nToo hard."), said(CLAIM), said("VERDICT: DONE")]
+    goal(monkeypatch, replies, code=0)
+    assert capsys.readouterr().out.startswith("DONE (2 turns,")
+
+
+def test_a_secret_gets_no_way_to_allow_it(monkeypatch, project, capsys):  # noqa: F811
+    replies = [refused("cat .env"), said("GOAL BLOCKED\nI need .env.")]
+    goal(monkeypatch, replies, "--permissions", "ask", code=1)
+    out = capsys.readouterr().out
+    assert "cannot be allowed in advance" in out and "--allow" not in out
+
+
+def test_the_shown_way_works_in_a_chat(monkeypatch, project, capsys, requests):  # noqa: F811
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    lines = iter(["/goal Make it", "/allow sleep", "/goal Make it", "/exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
+    replies = [refused("sleep 0"), said("GOAL BLOCKED"), refused("sleep 0"), said(CLAIM), said("VERDICT: DONE")]
+    run_cli(monkeypatch, replies, "--permissions", "ask")
+    out = capsys.readouterr().out
+    assert "  /allow sleep\n" in out and "up arrow" in out and "\nDONE (1 turn" in out
+    assert "now allows commands that start with: sleep" in last(requests[2])
+
+
+def test_a_complicated_command_may_come_again_as_simple_ones(monkeypatch, project, capsys, requests):  # noqa: F811
+    replies = [refused("{ cat app.py; }"), refused("cat app.py"), refused("rm app.py"), said("GOAL BLOCKED")]
+    goal(monkeypatch, replies, "--permissions", "ask", code=1)
+    assert "as simple commands" in last(requests[1]) and "in another way" not in last(requests[1])
+    assert "as simple commands" not in last(requests[3]) and "in another way" in last(requests[3])
+    assert (project / "app.py").exists()
+
+
+def test_two_turns_without_work_end_the_goal(monkeypatch, project, capsys, requests):  # noqa: F811
+    replies = [refused("ls"), said("Later."), said("GOAL BLOCKED\nNo."), said("GOAL BLOCKED\nNo.")]
+    goal(monkeypatch, replies, "--permissions", "ask", code=1)
+    out = capsys.readouterr().out
+    assert out.startswith("NOT DONE (3 turns,") and "did nothing in 2 turns" in out
+    assert "Nothing was refused" in last(requests[3])
+
+
+def test_a_program_of_the_project_gets_an_exact_way(project):  # noqa: F811
+    gate = Gate(project, mode="ask")
+    command = {"name": "bash", "input": {"command": "chmod +x run.sh && bash run.sh"}}
+    with pytest.raises(ToolError):
+        gate(command)
+    ways = gate.refused["chmod +x run.sh && bash run.sh"]
+    assert ways == ["chmod +x run.sh", "bash run.sh"]
+    Gate(project, allow=ways, mode="ask")(command)

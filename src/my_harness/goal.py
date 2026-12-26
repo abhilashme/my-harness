@@ -20,8 +20,12 @@ MAX_COST = 0.50  # dollars
 CHECK_TIMEOUT = 600  # seconds
 MAX_CHECK_OUTPUT = 6000  # characters. The end of the output is the useful part
 MIN_EVIDENCE = 20  # characters
+MAX_IDLE = 2  # turns in a row without any work
+DONE = re.compile(r"^\W*GOAL DONE\b", re.MULTILINE)
+BLOCKED = re.compile(r"^\W*GOAL BLOCKED\b", re.MULTILINE)
 
-START = """[Goal mode] Reach this goal alone. Nobody can answer questions.
+START = """[Goal mode] Reach this goal alone. Nobody can answer questions. The user can have allowed more \
+since an earlier refusal in this chat, so try such an action again.
 
 Goal: {goal}
 
@@ -33,6 +37,9 @@ STEPS = """How this works:
 the line "GOAL DONE". In the same answer, below that line, write the evidence: the files that you \
 changed, the commands that you ran and what they printed. Do not print this line with a command.
 3. Then {then} trusts nothing and reads the files. If something fails, you must continue.
+4. If an action was refused, nobody can allow it now. Reach the goal in an allowed way that is not a \
+trick around the refusal. If there is none, first do all other work. Then answer with the line \
+"GOAL BLOCKED" and, below it, what is done, what is missing and why.
 Never change the check, and never weaken, skip or delete a test to make it pass."""
 
 AGAIN = """[Goal mode: the goal is not reached yet. This message comes from the program.]
@@ -53,6 +60,10 @@ Goal: {goal}
 NO_CLAIM = (
     "Your answer did not claim that the goal is reached. If work is left, do it now with your tools. "
     "If all is done, answer with the line GOAL DONE and the evidence."
+)
+NOT_BLOCKED = (
+    "Nothing was refused since this goal started. If an action was refused before, the user can have "
+    "allowed it since. Try it now with your tools."
 )
 NO_EVIDENCE = (
     "You claimed GOAL DONE without evidence. Write one answer with the line GOAL DONE and, "
@@ -94,12 +105,16 @@ class Report:
 
 
 class Goal:
-    def __init__(self, agent, run, reviewer, tell, max_turns=MAX_TURNS, max_cost=MAX_COST):
+    def __init__(
+        self, agent, run, reviewer, tell, max_turns=MAX_TURNS, max_cost=MAX_COST, refused=None, chat=False
+    ):
         self.agent = agent
         self.run = run  # runs a command, returns its output and its exit code
         self.reviewer = reviewer  # makes a new subagent with the given rules
         self.tell = tell
         self.max_turns, self.max_cost = max_turns, max_cost
+        self.refused = {} if refused is None else refused  # the safety check fills it
+        self.chat = chat
 
     def work(self, goal, verify=""):
         """Work until the goal is reached or a limit stops it. Return a Report."""
@@ -151,9 +166,11 @@ class Goal:
         # that you want, and refused to run the tests in another way.
         typed = self.goal
         reason = answer = ""
+        self.idle = 0
         for turn in range(1, self.max_turns + 1):
             self.tell(f"[Goal: turn {turn} of {self.max_turns}]")
             progress.goal = f"Goal, turn {turn} of {self.max_turns}"
+            before = len(self.agent.messages)
             try:
                 answer = self.agent.run_turn(message, typed)
                 reason = self._problem(answer)
@@ -164,17 +181,58 @@ class Goal:
                 return False, turn, f"{error}{last}"
             if not reason:
                 return True, turn, answer
+            if self._stuck(answer, turn, before):
+                return False, turn, f"{self._blocked()}\n\nThe last answer of the agent:\n{answer}"
             self.tell(f"[Not done yet: {visible(reason)[:300]}]")
             message = AGAIN.format(reason=reason, goal=self.goal, steps=steps)
             typed = None  # the program wrote this, so the judge must not take it as your words
         limit = f"Stopped at the limit of {self.max_turns} turn{'s' if self.max_turns > 1 else ''}."
         return False, turn, f"{limit} The last problem:\n{reason}\n\nThe last answer of the agent:\n{answer}"
 
+    def _stuck(self, answer, turn, before):
+        """Does another turn make sense? Each turn costs money."""
+        if self.refused and BLOCKED.search(answer):
+            return True
+        if len(self.agent.messages) < before:  # the program made a summary
+            self.idle = 0
+            return False
+        # Do not depend on the model for this: count the turns in which no tool worked.
+        parts = [p for m in self.agent.messages[before:] if isinstance(m["content"], list) for p in m["content"]]
+        if any(p.get("type") == "tool_result" and not p.get("is_error") for p in parts):
+            self.idle = 0
+            return False
+        if self.refused and turn > 1:
+            return True
+        self.idle = 0 if DONE.search(answer) else self.idle + 1
+        return self.idle == MAX_IDLE
+
+    def _blocked(self):
+        """Tell the user why it stopped: what was refused, and how to allow it."""
+        if not self.refused:
+            return f"Stopped early, because the agent did nothing in {MAX_IDLE} turns."
+        lines = ["Stopped early, because the agent cannot finish without your yes. This was refused:"]
+        lines += [f"  {visible(action)[:200]}" for action in list(self.refused)[:5]]
+        if len(self.refused) > 5:
+            lines.append(f"  and {len(self.refused) - 5} more")
+        starts = dict.fromkeys(visible(start) for found in self.refused.values() for start in found)
+        if starts and self.chat:
+            lines += ["If you want to allow it, type:", *(f"  /allow {start}" for start in starts)]
+            lines.append("Then press the up arrow until you see your goal, and press Enter.")
+        elif starts:
+            ways = " ".join(f"--allow {shlex.quote(start)}" for start in starts)
+            lines += ["If you want to allow it, start again and add:", f"  {ways}"]
+        if not all(self.refused.values()):
+            lines.append(
+                f"{'Some of this' if starts else 'This'} cannot be allowed in advance. Ask for it in a "
+                "chat without /goal. There the program can ask you."
+            )
+        return "\n".join(lines)
+
     def _problem(self, answer):
         """Return why the work is not done, or an empty text."""
-        claim = re.search(r"^\W*GOAL DONE\b", answer, re.MULTILINE)
+        claim = DONE.search(answer)
         if not claim:
-            return NO_CLAIM
+            return NOT_BLOCKED if BLOCKED.search(answer) else NO_CLAIM
         evidence = answer[: claim.start()] + answer[claim.end() :]
         if len(evidence.strip()) < MIN_EVIDENCE:
             return NO_EVIDENCE

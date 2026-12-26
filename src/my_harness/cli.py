@@ -248,10 +248,14 @@ def main():
             before = gate.ask, question.read, agent.alone
             gate.ask, question.read, agent.alone = None, None, True
             gate.approve(options.verify)
+            gate.refused.clear()
             try:
                 turns = options.max_turns or args.max_turns or MAX_TURNS
                 cost = options.max_cost or args.max_cost or MAX_COST
-                mode = Goal(agent, tools.run, helpers.start, show_notice, turns, cost)
+                in_chat = args.goal is None
+                mode = Goal(
+                    agent, tools.run, helpers.start, show_notice, turns, cost, gate.refused, in_chat
+                )
                 return mode.work(goal, options.verify)
             finally:
                 gate.approve(None)
@@ -1006,7 +1010,14 @@ def command(agent, line, memory, gate):
     elif name == "/dream":
         tidy(agent, memory)
     elif name == "/allow":
+        before = len(gate.starts)
         allow(gate, value.strip())
+        if len(gate.starts) > before:
+            # The old refusal still stands in the chat, so without this the agent does not try again.
+            agent.notes.append(
+                f"[The user now allows commands that start with: {visible(value.strip())}. If one was "
+                "refused before, it can run now.]"
+            )
     elif name == "/permissions":
         set_permissions(gate, value.strip().lower())
     elif name == "/context":

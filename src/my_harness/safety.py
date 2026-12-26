@@ -142,8 +142,19 @@ class Gate:
         self.tell = tell  # shows a refusal, or what the judge said
         self.mode = mode  # one of MODES
         self.judge = judge  # gets the action and returns a verdict and a reason
+        self.refused = {}  # what goal mode could not do: the action, and what the user can allow
 
     def __call__(self, call):
+        try:
+            self._decide(call)
+        except ToolError:
+            if not self.ask:
+                name, inputs = call["name"], call["input"]
+                action = inputs["command"] if name == "bash" else f"{name} {inputs.get('path', '')}"
+                self.refused[action.strip()] = self._ways(name, inputs)
+            raise
+
+    def _decide(self, call):
         if self.mode == "all":
             return
         name, inputs = call["name"], call["input"]
@@ -179,6 +190,12 @@ class Gate:
         )
         why = " ".join(visible(reason) for reason in reasons)
         self.tell(f"[Refused, because nobody is here to say yes. {why} {how}]")
+        if any("So I cannot check each part" in reason for reason in reasons):
+            # Only the form is the problem. Simple commands go through the same check.
+            raise ToolError(
+                f"Refused: {why} Send it again as simple commands, one for each call, without this "
+                f"part. The safety check then looks at each of them.{hint}"
+            )
         raise ToolError(
             f"Refused: this action needs a yes from the user, and nobody is here to answer. {why} "
             f"{how} Do not try to do the same thing in another way. Finish what you can, then "
@@ -220,6 +237,19 @@ class Gate:
                 found.append(Offer(f"all commands that start with: {names}", starts))
             self.starts = before
         return [*found, Offer("exactly this command", exact=command)]
+
+    def _ways(self, name, inputs):
+        """What the user can type after /allow, so that this action runs. Empty if nothing is enough."""
+        starts = [start for offer in self.offers(name, inputs)[:1] for start in offer.starts]
+        if not starts and name == "bash" and self._harmless_names(inputs["command"]):
+            # Not a whole kind of command, such as all of bash, but exactly these ones.
+            before = list(self.starts)
+            exact = [tuple(shlex.split(shlex.split(way)[0])) for way in self.check(name, inputs)[1]]
+            self.starts += exact
+            if not self.check(name, inputs)[0]:
+                starts = exact
+            self.starts = before
+        return [shlex.join(start) for start in starts]
 
     def _harmless_names(self, command):
         """May the user allow this for longer? Not if it names a secret or a file that runs later."""

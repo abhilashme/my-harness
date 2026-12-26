@@ -757,3 +757,21 @@ A long wait without a new line looked like a crash. Now a line with moving dots 
 - **Only a person at a terminal sees it.** In a file or a script, nothing changes.
 - **What it does not tell:** how long the work will still take. Nobody knows that. The seconds show that the
   program is alive, and not that the model makes progress.
+
+### Later addition: goal mode stops early if it needs your yes
+
+Nobody can say yes during a goal. In a live test, one refused command blocked the goal. The agent said so in
+each turn, but the program sent it back to work until all 10 turns were used.
+
+- **The agent can now say `GOAL BLOCKED`.** This counts only if the program really refused an action. If not,
+  a lazy model could stop too early.
+- **The program also notices it alone:** after a refusal, a second turn in which no tool worked ends the goal.
+- **Without a refusal, two turns in a row without any work** also end the goal.
+- **After `/allow`, the agent learns that it can try again.** In a live test it did not, because the old
+  refusal still stood in the chat.
+- **You see what was refused, and what to type to allow it**, for example `/allow sleep`. The program shows
+  this only if it is enough. Secrets and special files cannot be allowed in advance.
+- **A command that is only too complicated to check is not a reason to stop.** The agent is told to send it
+  again as simple commands. Each of them goes through the same safety check.
+- **What it does not solve:** the agent can give up although another allowed way exists. Then start the
+  goal again and name that way.
