@@ -24,7 +24,10 @@ git clone https://github.com/abhilashme/my-harness.git
 uv tool install --editable ./my-harness
 ```
 
-This asks for your key and keeps it until you close the terminal. Paste the key and press Enter:
+**On a Mac, you give the key one time.** The first start asks for it, checks it and saves it in Keychain, the
+Mac's password store. When the key ends, the program asks for a new one. To change it before, type `/key`.
+
+On other systems, this keeps the key until you close the terminal. Paste the key and press Enter:
 
 ```bash
 read -rs OPENROUTER_API_KEY && export OPENROUTER_API_KEY

@@ -23,6 +23,7 @@ All 15 are done.
 - `subagent.py`: helpers that read a lot and send back a short answer.
 - `goal.py`: goal mode, for work without you.
 - `undo.py`: keeps the old text of each file, for `/undo`.
+- `key.py`: finds the OpenRouter key, and keeps it in Keychain.
 - `judge.py`: the AI judge, and its rules.
 - `provider.py`: the call to the model, and clear messages when it fails.
 - `skills.py`: finds the skills of the project.
@@ -710,3 +711,18 @@ Haiku used all of them to plan. Then the harness stopped.
   also brings back what you typed before.
 - **After `/goal`, the program names the files that the agent wrote, and their folder.** If there are none,
   it says so. "DONE" alone does not tell you where to look.
+
+### Later addition: give the key only one time
+
+A new terminal window did not know the key, so the program stopped. Now the key setup is a part of the first start.
+
+- **Where it looks:** first in `OPENROUTER_API_KEY`, then in the Mac's Keychain (entry `openrouter`). If the first
+  key does not work any more, it uses the second.
+- **When it asks:** only if there is no key, or if OpenRouter refuses it. It checks this at each start of a chat,
+  for free. In the last 7 days of a key, it warns you. OpenRouter tells the last day only if the key has one.
+- **The key stays out of sight.** You do not see it while you paste. It does not go to the model, into a file or
+  into the saved chat. If you paste a key as a message by mistake, the program does not send it.
+- **Headless runs never ask.** They use the saved key, or end with an error.
+- **Reading Keychain with a command always needs your yes**, except in the permission mode `all`.
+- **What it does not solve:** it saves the key only on a Mac. And a key is for one person: on a new computer,
+  you give it again.

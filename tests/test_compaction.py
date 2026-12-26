@@ -180,7 +180,7 @@ def test_default_limit_follows_the_window(monkeypatch):
 
 def test_command(monkeypatch, capsys):
     agent, requests = agent_at(None, reply(text("ok")), reply(text("They like 42.")))
-    monkeypatch.setattr(cli, "connect", lambda: agent.client)
+    monkeypatch.setattr(cli, "start_key", lambda *_: agent.client)
     monkeypatch.setattr(sys, "argv", ["my-harness", "--model", "x/fake"])
     lines = iter(["/compact", "I like 42", "/compact", "/compact", "/exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))

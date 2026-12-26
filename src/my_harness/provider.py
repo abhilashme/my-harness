@@ -26,8 +26,9 @@ COMPACTION_BETA = "compact-2026-09-04"
 
 KEY_HELP = f"""No API key found. To set one up:
   1. Create a key at https://openrouter.ai/keys
-  2. In your terminal, run:  read -rs {KEY_VARIABLE} && export {KEY_VARIABLE}
-  3. Paste the key and press Enter. The key does not show on the screen.
+  2. On a Mac, run my-harness without -p. It asks for the key one time and saves it in Keychain.
+     Elsewhere, run:  read -rs {KEY_VARIABLE} && export {KEY_VARIABLE}
+     Then paste the key and press Enter. The key does not show on the screen.
 Never save the key in this project."""
 
 
@@ -47,8 +48,8 @@ class NotSupported(HarnessError):
     """The provider does not offer Anthropic's compaction for this model."""
 
 
-def connect():
-    key = os.environ.get(KEY_VARIABLE, "").strip()
+def connect(key=None):
+    key = key or os.environ.get(KEY_VARIABLE, "").strip()
     if not key:
         raise HarnessError(KEY_HELP)
     client = anthropic.Anthropic(base_url=BASE_URL, auth_token=key, max_retries=4)
@@ -139,7 +140,7 @@ def ask_model(
         pay(client, by, model, reply.usage, effort)
         return reply
     except anthropic.AuthenticationError:
-        raise HarnessError(f"OpenRouter refused the API key. Check {KEY_VARIABLE}.")
+        raise HarnessError("OpenRouter refused the API key. It may have ended. In a chat, type /key to give a new one.")
     except anthropic.RateLimitError as error:
         if "free-models-per-day" in str(error):
             reset = error.response.headers.get("x-ratelimit-reset", "")  # in milliseconds

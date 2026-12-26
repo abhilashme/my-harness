@@ -149,7 +149,7 @@ def test_the_choice_in_the_terminal(project, monkeypatch, capsys):  # noqa: F811
     monkeypatch.setattr(sys, "stdin", os.fdopen(terminal))
     twice = [reply(call(str(n), "bash", command=f"touch {n}.txt")) for n in (1, 2)]
     agent, _ = recording_agent(*twice, reply(text("ok")))
-    monkeypatch.setattr(cli, "connect", lambda: agent.client)
+    monkeypatch.setattr(cli, "start_key", lambda *_: agent.client)
     monkeypatch.setattr(sys, "argv", ["my-harness", "--permissions", "ask"])
     os.write(keyboard, b"go\n")
     real, questions = cli.termios.tcflush, []

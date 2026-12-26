@@ -41,7 +41,11 @@ from .loop import Agent
 from .mcp import Approvals, Servers, explain, server_rule
 from .memory import Memory, dream
 from .models import NOT_TESTED, TESTED, cheapest_first, find_model, label
+from .key import LOOKS_LIKE_KEY
+from .key import ask as ask_key
+from .key import start as start_key
 from .provider import (
+    KEY_VARIABLE,
     DEFAULT_MODEL,
     EFFORTS,
     JUDGE_MODEL,
@@ -49,7 +53,6 @@ from .provider import (
     HarnessError,
     NoModel,
     calls,
-    connect,
     effort_levels,
     spent,
 )
@@ -70,6 +73,7 @@ HELP = """Chats
 Model and cost
   /model [name]         change the model, for example /model haiku. Without a name: show a list
   /effort [level]       how long the model thinks: low, medium, high, xhigh, max or normal
+  /key                  give a new OpenRouter key, for example when the old one ended
   /cost                 show the cost since you started the program
   /context              show what fills the context window
 Work and safety
@@ -185,7 +189,7 @@ def main():
         somebody_there = not headless and sys.stdin.isatty()
         gate = Gate(".", args.allow, ask_user if somebody_there else None, show_notice)
         gate.mode = args.permissions
-        client = connect()
+        client = start_key(somebody_there, show_notice)
         if args.model:
             args.model = model = model_at_start(client, args.model)
 
@@ -573,6 +577,8 @@ def chat(agent, memory, gate, reach, servers, copies):
                 take_back(agent, copies)
             elif chats.run(line):
                 pass
+            elif LOOKS_LIKE_KEY.search(line):
+                print("This looks like an OpenRouter key, so I did not send it to the model. To give a new key, type /key")
             elif line == "/skills":
                 print(read_skills() or "No skills in this project.")
             elif line == "/mcp":
@@ -780,6 +786,17 @@ def model_at_start(client, text):
     )
 
 
+def change_key(client):
+    """Give the running chat a new key. The key never goes to the model or into the saved chat."""
+    new = ask_key(print)
+    if not new:
+        print("The key is not changed.")
+        return
+    client.auth_token = new.auth_token
+    if os.environ.get(KEY_VARIABLE, "").strip():
+        print(f"This window also has a key in {KEY_VARIABLE}. That one comes first at the next start, if it still works.")
+
+
 def change_model(agent, text):
     """Change the model only to one that exists. Everything else keeps the old one."""
     client, choices = agent.client, []
@@ -892,7 +909,9 @@ def allow(gate, value):
 
 def command(agent, line, memory, gate):
     name, _, value = line.partition(" ")
-    if name == "/model":
+    if name == "/key":
+        change_key(agent.client)
+    elif name == "/model":
         change_model(agent, value.strip())
     elif name == "/effort":
         change_effort(agent, value.strip().lower())

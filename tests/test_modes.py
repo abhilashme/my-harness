@@ -17,7 +17,7 @@ def program(monkeypatch, replies, arguments=(), typed=()):
     agent, requests = recording_agent(*replies)
     monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
     monkeypatch.setattr(cli, "forget_typed_keys", lambda: None)
-    monkeypatch.setattr(cli, "connect", lambda: agent.client)
+    monkeypatch.setattr(cli, "start_key", lambda *_: agent.client)
     monkeypatch.setattr(sys, "argv", ["my-harness", *arguments])
     try:
         cli.main()

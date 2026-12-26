@@ -129,7 +129,7 @@ def test_damaged_file_gives_a_clear_message(tmp_path):
 def run_cli(monkeypatch, agent_replies, *arguments):
     """Run the real program with a fake model. Return the requests that it sent."""
     agent, requests = recording_agent(*agent_replies)
-    monkeypatch.setattr(cli, "connect", lambda: agent.client)
+    monkeypatch.setattr(cli, "start_key", lambda *_: agent.client)
     monkeypatch.setattr(sys, "argv", ["my-harness", *arguments])
     cli.main()
     return requests

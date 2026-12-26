@@ -314,7 +314,7 @@ def test_chat_asks_in_the_terminal(project, monkeypatch, typed, gone, capsys):
     keyboard, terminal = pty.openpty()
     monkeypatch.setattr(sys, "stdin", os.fdopen(terminal))
     agent, _ = recording_agent(reply(call("1", "bash", command="rm app.py")), reply(text("ok")))
-    monkeypatch.setattr(cli, "connect", lambda: agent.client)
+    monkeypatch.setattr(cli, "start_key", lambda *_: agent.client)
     monkeypatch.setattr(sys, "argv", ["my-harness", "--permissions", "ask"])
     os.write(keyboard, b"delete app.py\n")
     real_flush = cli.termios.tcflush

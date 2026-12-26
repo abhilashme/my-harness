@@ -85,7 +85,7 @@ def chat(monkeypatch, client, *typed, arguments=()):
     lines = iter([*typed, "/exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
     monkeypatch.setattr(cli, "forget_typed_keys", lambda: None)
-    monkeypatch.setattr(cli, "connect", lambda: client)
+    monkeypatch.setattr(cli, "start_key", lambda *_: client)
     monkeypatch.setattr("sys.argv", ["my-harness", *arguments])
     cli.main()
 
