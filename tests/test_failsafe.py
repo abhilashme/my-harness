@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import sys
 
 import pytest
 from test_loop import call, reply, text
@@ -10,6 +11,7 @@ from test_modes import program, says, words
 from test_safety import project  # noqa: F401  (a folder with app.py, .env and links)
 
 from my_harness import cli
+from my_harness.goal import read_goal
 from my_harness.provider import HarnessError
 from my_harness.sessions import Session, saved_sessions
 from my_harness.tools import Tools, replace_file
@@ -259,3 +261,38 @@ def test_a_typing_error_gets_a_hint(monkeypatch, project, capsys):  # noqa: F811
     out = capsys.readouterr().out
     assert "Did you mean /sessions?" in out and "Did you mean /resume?" in out and "Type /help" in out
     assert len(requests) == 1
+
+
+def test_a_goal_names_its_files(monkeypatch, project, capsys):  # noqa: F811
+    done = says("I did it. The file is there.\nGOAL DONE", "I looked.\nVERDICT: DONE")
+    program(monkeypatch, [write("game.py", "x"), *done], typed=["/goal make a game"])
+    assert "game.py" in capsys.readouterr().out.split("Files that the agent wrote")[1]
+    done = says("I did it. The file is there.\nGOAL DONE", "I looked.\nVERDICT: DONE")
+    program(monkeypatch, done, typed=["/goal make a game"])
+    assert "The agent wrote no files" in capsys.readouterr().out
+
+
+def test_one_long_dash_still_starts_the_check():
+    assert read_goal(" make a game \u2014verify \u201cpytest -q\u201d")[1].verify == "pytest -q"
+
+
+def test_a_long_pasted_line_is_not_cut():
+    pty = pytest.importorskip("pty")
+    code = "from my_harness import cli; print(); print('GOT', len(input('> ')))"
+    child, screen = pty.fork()
+    if child == 0:
+        os.execv(sys.executable, [sys.executable, "-c", code])
+    seen = b""
+    while b"> " not in seen:
+        seen += os.read(screen, 1000)
+    for _ in range(12):
+        os.write(screen, b"x" * 500)
+        os.read(screen, 5000)
+    os.write(screen, b"\n")
+    try:
+        while b"GOT" not in seen or not seen.endswith(b"\n"):
+            seen += os.read(screen, 9000)
+    except OSError:  # the program ended
+        pass
+    os.waitpid(child, 0)
+    assert b"GOT 6000" in seen

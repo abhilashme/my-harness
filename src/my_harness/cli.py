@@ -15,6 +15,10 @@ try:
     import termios
 except ImportError:  # Windows
     termios = None
+try:
+    import readline  # noqa: F401  Without it, the terminal cuts a long pasted line: macOS after 1,024 bytes
+except ImportError:  # Windows
+    pass
 
 from .compaction import MIN_LIMIT
 from .context import (
@@ -540,7 +544,8 @@ def chat(agent, memory, gate, reach, servers, copies):
     print(f"Permissions: {gate.mode} ({MODES[gate.mode]}). To change this, type /permissions.")
     while True:
         try:
-            line = input("\n> ").strip()
+            print()
+            line = input("> ").strip()
             line = read_command(line, asks(last_answer(agent)))
         except EOFError:
             print()
@@ -563,7 +568,7 @@ def chat(agent, memory, gate, reach, servers, copies):
         try:
             if line == "/goal" or line.startswith("/goal "):
                 copies.begin(line[5:])
-                start_goal(line[5:], reach)
+                start_goal(line[5:], reach, copies)
             elif line == "/undo":
                 take_back(agent, copies)
             elif chats.run(line):
@@ -617,7 +622,7 @@ def run_typed(agent, text, chat=True):
     return agent.run_turn(f"{text}\n\n{lines[1]}", typed=text)
 
 
-def start_goal(line, reach):
+def start_goal(line, reach, copies):
     try:
         goal, options = read_goal(line)
     except ValueError as error:
@@ -627,6 +632,11 @@ def start_goal(line, reach):
         print("There is no --verify, so only the reviewer checks the work.")
     print("The agent works alone now and asks nothing. To stop it, press Ctrl-C.")
     print(clean(reach(goal, options).text))
+    files = [os.path.relpath(name, copies.folder) for name in copies.record["files"] if Path(name).exists()]
+    if files:
+        print(f"\nFiles that the agent wrote, in {visible(str(copies.folder))}:\n  {visible(', '.join(files))}")
+    else:
+        print(f"\nThe agent wrote no files in {visible(str(copies.folder))}. Check if that is right.")
 
 
 def set_effort(client, model, value):

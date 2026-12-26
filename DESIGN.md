@@ -702,3 +702,11 @@ Haiku used all of them to plan. Then the harness stopped.
   run the commands. A chat from before this change does not have this list.
 - **What it does not solve:** the search finds only words that you typed yourself, and not the answers. It
   knows only English.
+
+### Later addition: long pasted lines, and where the files are
+
+- **The terminal cut a long pasted line**, on macOS after 1,024 bytes. The end of a task, for example
+  `--verify`, was lost without a message. The program now reads lines with `readline`. With it, the up arrow
+  also brings back what you typed before.
+- **After `/goal`, the program names the files that the agent wrote, and their folder.** If there are none,
+  it says so. "DONE" alone does not tell you where to look.

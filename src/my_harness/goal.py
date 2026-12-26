@@ -257,6 +257,7 @@ def add_options(parser):
 def read_goal(line):
     """Read what follows /goal. Return the goal and the options, or raise ValueError."""
     line = line.replace("\u201c", '"').replace("\u201d", '"')  # quotes that a Mac can put there
+    line = re.sub(r"(^|\s)[\u2013\u2014](?=(?:verify|max-turns|max-cost)\b)", r"\1--", line)  # a Mac makes one dash of two
     option = re.search(r"(^|\s)--(verify|max-turns|max-cost)\b", line)
     goal, rest = (line[: option.start()], line[option.start() :]) if option else (line, "")
     goal = goal.strip()
