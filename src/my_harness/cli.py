@@ -60,7 +60,7 @@ from .provider import (
 )
 from .question import Question, asks
 from .safety import MODES, Gate, Offer, clean, private, read_rule, visible
-from .sessions import Session, about_topic, describe, other_folders, project_folder, saved_calls, saved_sessions
+from .sessions import Session, about_topic, all_sessions, describe, project_folder, saved_calls, saved_sessions
 from .skills import find_skills, list_skills
 from .subagent import Subagents
 from .tools import ToolError, Tools
@@ -68,7 +68,7 @@ from .undo import Copies
 
 HELP = """Chats
   /new                  start a new chat. The old one is saved
-  /sessions             list the saved chats of this folder, the newest first
+  /sessions             list the saved chats of all folders. /sessions here: only of this folder
   /resume [number]      continue a saved chat, with its number from the list
   /compact              replace the chat with a summary now
   /compact-at [tokens]  show or change the size at which that happens on its own
@@ -77,7 +77,7 @@ Model and cost
   /effort [level]       how long the model thinks: low, medium, high, xhigh, max or normal
   /key                  give a new OpenRouter key, for example when the old one ended
   /cost [number]        show the cost since you started the program, or of a chat from the list
-  /cost all             list all saved chats with their cost, also of other folders
+  /cost all             list the saved chats of all folders with their cost
   /context              show what fills the context window
 Work and safety
   /undo                 take back the file changes of the last task. Commands stay done
@@ -157,7 +157,7 @@ def main():
     if args.json and not headless:
         parser.error("--json works only with -p or --goal")
     servers = Servers(".", show_notice)
-    client = session = agent = None
+    client = session = agent = move = None
     model = args.model
 
     refused = []  # actions that did not get a yes
@@ -263,7 +263,7 @@ def main():
             report = reach(args.goal, args)
             sys.exit(finish(report.done, report.text))
         if args.p is None:
-            chat(agent, memory, gate, reach, servers, copies)
+            move = chat(agent, memory, gate, reach, servers, copies)
         else:
             memory.heard.append(args.p)
             agent.notes.append(REPORT)
@@ -293,6 +293,8 @@ def main():
         for used in (session, agent and agent.session):
             if used:
                 used.release()
+    if move:
+        start_in(*move)
 
 
 def may_start(name, config, gate, somebody_there):
@@ -357,7 +359,7 @@ def find_session(args):
         return None
     files = saved_sessions(".")
     if not files:
-        raise HarnessError("No saved chats in this folder. Start without -c or -r.")
+        raise HarnessError("No saved chats in this folder. Start without -c or -r, and type /sessions to see all.")
     if args.c:
         return Session.open(files[0])
     if args.r:
@@ -375,15 +377,6 @@ def find_session(args):
     if not choice.isdecimal() or not 1 <= int(choice) <= len(files[:LISTED]):
         raise HarnessError("That is not a number from the list. Nothing was opened.")
     return Session.open(files[int(choice) - 1])
-
-
-def show_other_folders():
-    """Each folder has its own chats, so an old chat can be in another one."""
-    others = other_folders(".")[:5]
-    if others:
-        print("Other folders have chats too. To open one, type /exit and run its command:")
-    for folder, newest in others:
-        print(f"     {visible(describe(newest))}\n       cd {visible(shlex.quote(folder))} && my-harness -r")
 
 
 def print_sessions(files, current=None):
@@ -579,7 +572,7 @@ def chat(agent, memory, gate, reach, servers, copies):
             elif line == "/undo":
                 take_back(agent, copies)
             elif chats.run(line):
-                pass
+                pass  # it may have set chats.move
             elif LOOKS_LIKE_KEY.search(line):
                 print("This looks like an OpenRouter key, so I did not send it to the model. To give a new key, type /key")
             elif line == "/skills":
@@ -609,11 +602,17 @@ def chat(agent, memory, gate, reach, servers, copies):
             print(error)
         except Exception as error:  # keep the chat open
             print(unexpected(error))
+        if chats.move:
+            return chats.move
         if paid := calls(agent.client)[before:]:
             now = f"Since the start: {dollars(spent(agent.client))}"
             show_notice(f"[cost: {describe_cost(paid)}. {now}]")
     if agent.messages:
-        print("Chat saved. To continue it, run: my-harness -c")
+        # The terminal stays in its own folder, also if this chat belongs to another one.
+        terminal = os.environ.get("PWD", "")
+        away = gate.folder.is_dir() and terminal and Path(terminal).resolve() != gate.folder
+        way = f"cd {shlex.quote(str(gate.folder))} && " if away else ""
+        print(f"Chat saved. To continue it, run: {visible(way)}my-harness -c")
 
 
 def last_answer(agent):
@@ -671,11 +670,12 @@ def change_effort(agent, value):
 
 
 class Chats:
-    """The commands that change from one chat to another."""
+    """The commands that change from one chat to another, also to chats of other folders."""
 
     def __init__(self, agent, memory):
         self.agent, self.memory = agent, memory
         self.listed = []  # what the user saw last, so that its numbers stay right
+        self.move = None  # a chat of another folder: the program starts again there
 
     def run(self, line):
         """Run the command if it is one of ours. Return True if it was."""
@@ -684,7 +684,7 @@ class Chats:
         if name == "/new":
             self.new()
         elif name in ("/sessions", "/chats"):
-            self.show(everything=value == "all")
+            self.show(value)
         elif name == "/resume":
             self.resume(value)
         elif name == "/cost":
@@ -704,17 +704,28 @@ class Chats:
         self._open(new_session(self.agent.model, self.memory))
         print("New chat." + (" The old one is saved. To see it, type /sessions" if saved else ""))
 
-    def show(self, everything=False):
-        files = saved_sessions(".")
-        self.listed = files if everything else files[:LISTED]
-        if not files:
-            print("No saved chats in this folder yet.")
-            show_other_folders()
+    def _list(self, chats, costs=False, limit=LISTED):
+        """Print chats with numbers, and remember them."""
+        self.listed = chats[:limit]
+        for number, (file, folder) in enumerate(self.listed, 1):
+            cost = f"{short_cost(saved_calls(file)):>10}  " if costs else ""
+            where = "" if folder is None else f"  [{near_home(folder)}]"
+            here = "  (this chat)" if file == self.agent.session.path else ""
+            print(f"{number:>3}  {cost}{visible(describe(file))}{where}{here}")
+        if len(chats) > len(self.listed):
+            print(f"     and {len(chats) - len(self.listed)} older ones")
+
+    def show(self, value=""):
+        chats = all_sessions(".")
+        if value == "here":
+            chats = [chat for chat in chats if chat[1] is None]
+        if not chats:
+            print(f"No saved chats{' in this folder' if value == 'here' else ''} yet.")
             return False
-        print("Saved chats in this folder, the newest first:")
-        print_sessions(self.listed, self.agent.session.path)
-        if len(files) > len(self.listed):
-            print(f"{len(files) - len(self.listed)} older ones: type /sessions all")
+        print(f"Saved chats {'in this folder' if value == 'here' else 'of all folders'}, the newest first:")
+        self._list(chats, limit=len(chats) if value == "all" else LISTED)
+        if len(chats) > len(self.listed):
+            print("To see them all, type /sessions all")
         return True
 
     def resume(self, value):
@@ -724,11 +735,13 @@ class Chats:
             value = read_line("Type a number, or press Enter to stay here: ")
             if not value:
                 return
-        file = self._find(value)
+        file, folder = self._find(value)
         if not file:
             print(f"There is no chat '{visible(value)}'. To see the list, type /sessions")
         elif file == self.agent.session.path:
             print("You are in this chat already.")
+        elif folder is not None:
+            self._go(file, folder)
         else:
             old = Session.open(file)  # a damaged file raises an error here, before anything changes
             news = news_for(old, self.memory)
@@ -736,11 +749,22 @@ class Chats:
             self.agent.resume(news)
             print(f"Continuing: {title(old)}\nModel: {self.agent.model}")
 
+    def _go(self, file, folder):
+        """The tools, the memory and the safety rules belong to one folder. So start again in the other one."""
+        if not folder or not Path(folder).is_dir():
+            print("The folder of this chat does not exist any more, so I cannot open it.")
+            return
+        Session.open(file).release()  # raises an error if it is damaged or open in another window
+        print(f"This chat belongs to another folder. I go there: {visible(folder)}")
+        if len(sys.argv) > 1:
+            print("The options that you started with, such as --allow, do not count there.")
+        self.move = (folder, file.stem)
+
     def cost(self, value):
         if value == "all":
             self.show_costs()
         elif value:
-            file = self._find(value)
+            file, _ = self._find(value)
             if not file:
                 print(f"There is no chat '{visible(value)}'. To see the list, type /cost all")
                 return
@@ -751,62 +775,71 @@ class Chats:
             print("For older chats, type /cost all")
 
     def show_costs(self):
-        files, sums = saved_sessions("."), []
-        if files:
-            print("Saved chats in this folder, the newest first:")
-        for number, file in enumerate(files, 1):
-            paid = saved_calls(file)
-            sums += paid
-            if number <= LISTED:
-                here = "  (this chat)" if file == self.agent.session.path else ""
-                print(f"{number:>3}  {short_cost(paid):>10}  {visible(describe(file))}{here}")
-        self.listed = files[:LISTED]
-        if len(files) > LISTED:
-            print(f"     and {len(files) - LISTED} older ones")
-        print(f"This folder: {short_cost(sums) if files else 'no saved chats'}")
-        for folder, newest in other_folders("."):
-            paid = [call for file in newest.parent.glob("*.jsonl") for call in saved_calls(file)]
-            print(f"Folder {visible(folder)}: {short_cost(paid)}")
-        if files:
-            print("For more about one chat, type for example: /cost 1")
+        chats, sums = all_sessions("."), {}
+        if not chats:
+            print("No saved chats yet.")
+            return
+        print("Saved chats of all folders, the newest first:")
+        self._list(chats, costs=True)
+        for file, folder in chats:
+            sums.setdefault(folder, []).extend(saved_calls(file))
+        print("Each folder in total:")
+        for folder, paid in sums.items():
+            print(f"     {short_cost(paid):>10}  {'this folder' if folder is None else near_home(folder)}")
+        if len(sums) > 1:
+            print(f"     {short_cost([call for paid in sums.values() for call in paid]):>10}  all folders")
+        print("For more about one chat, type for example: /cost 1")
 
     def cost_wish(self):
         """The user asks in plain words what a chat cost. Return True if the model gets no message."""
         self.show_costs()
-        value = read_line("Type a number for more, or press Enter to send your message to the agent: ")
+        value = read_line("Type a number for more, or press Enter to ask the agent: ")
         if value:
             self.cost(value)
         return bool(value)
 
     def wish(self, text):
         """The user asks for an old chat in plain words. Return True if no message for the model is left."""
-        here = self.agent.session.path
-        files = [file for file in saved_sessions(".") if file != here]
-        words = topic(text)
-        found = about_topic(files, words) if words else []
+        chats = [chat for chat in all_sessions(".") if chat[0] != self.agent.session.path]
+        if not chats:
+            print("There are no other saved chats.")
+            return read_line("Send your message to the agent? Type yes or no: ").lower() not in ("y", "yes")
+        words, folders = topic(text), dict(chats)
+        found = [(file, folders[file]) for file in about_topic(list(folders), words)] if words else []
         if found:
             print(f"These saved chats fit '{visible(' '.join(words))}':")
-        elif files:
-            print("I found no chat with these words. " * bool(words) + "Your saved chats in this folder, the newest first:")
         else:
-            print("There are no other saved chats in this folder.")
-        self.listed = (found or files)[:LISTED]
-        print_sessions(self.listed)
-        if not found:
-            show_other_folders()
-        if not files:
-            return read_line("Send your message to the agent? Type yes or no: ").lower() not in ("y", "yes")
-        value = read_line("Type a number to open a chat, or press Enter to send your message to the agent: ")
+            print("I found no chat with these words. " * bool(words) + "Your saved chats, the newest first:")
+        self._list(found or chats)
+        value = read_line("Type a number to open a chat, or press Enter to ask the agent: ")
         if value:
             self.resume(value)
         return bool(value)
 
     def _find(self, value):
-        files = self.listed or saved_sessions(".")[:LISTED]
-        if value.isdecimal() and 1 <= int(value) <= len(files):
-            return files[int(value) - 1]
-        matches = [file for file in saved_sessions(".") if file.stem.startswith(value)]
-        return matches[0] if len(matches) == 1 else None
+        """Return the file and the folder of a chat, by its number in the last list or by its ID."""
+        chats = all_sessions(".")
+        listed = self.listed or chats[:LISTED]
+        if value.isdecimal() and 1 <= int(value) <= len(listed):
+            return listed[int(value) - 1]
+        matches = [chat for chat in chats if chat[0].stem.startswith(value)]
+        return matches[0] if len(matches) == 1 else (None, None)
+
+
+def near_home(folder):
+    """A short name for a folder: ~/games and not /Users/me/games."""
+    if not folder:
+        return "folder not known"
+    home = str(Path.home())
+    return visible("~" + folder[len(home):] if folder.startswith(home + os.sep) else folder)
+
+
+def start_in(folder, chat):
+    """Replace this program with a new one in the folder of the chat."""
+    os.chdir(folder)
+    # -I: Python must not load files of that folder as a part of this program.
+    code = "from my_harness.cli import main; main()"
+    os.execv(sys.executable, [sys.executable, "-I", "-c", code, "-r", chat])
 
 
 def show_cost(paid, title):

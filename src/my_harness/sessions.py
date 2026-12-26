@@ -252,19 +252,27 @@ def about_topic(files, words):
     return [file for _, file in sorted(found, key=lambda pair: -pair[0])]
 
 
-def other_folders(project):
-    """Return the other folders that have chats, with the newest chat of each. The newest comes first."""
-    here, found = project_folder("sessions", project), {}
-    for folder in here.parent.glob("*"):
-        files = sorted(folder.glob("*.jsonl"), key=lambda file: file.stat().st_mtime)
-        if folder == here or not files:
-            continue
+def all_sessions(project):
+    """The chats of all folders, the newest first: the file, and its folder, or None for this project."""
+    here = project_folder("sessions", project)
+    files, folders = [], {here: None}
+    for file in here.parent.glob("*/*.jsonl"):
         try:
-            with open(files[-1], encoding="utf-8") as file:
-                text = json.loads(file.readline()).get("instructions", "")
-        except (OSError, ValueError, AttributeError):
+            files.append((file.stat().st_mtime, file))
+        except OSError:
             continue
-        place = re.search(r"Folder: (.+?)\. Date: ", text)
-        if place and Path(place[1]).is_dir():
-            found[place[1]] = files[-1]
-    return sorted(found.items(), key=lambda pair: pair[1].stat().st_mtime, reverse=True)
+    files.sort(reverse=True)
+    for _, file in files:
+        if folders.get(file.parent, "") == "":
+            folders[file.parent] = _folder_of(file)
+    return [(file, folders[file.parent]) for _, file in files]
+
+
+def _folder_of(file):
+    """The project folder of a chat stands in its instructions. Return "" if we cannot read it."""
+    try:
+        with open(file, encoding="utf-8") as lines:
+            text = json.loads(lines.readline()).get("instructions", "")
+        return re.search(r"Folder: (.+?)\. Date: ", text)[1]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return ""

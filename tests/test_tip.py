@@ -1,13 +1,12 @@
-import shlex
-
 import pytest
 from test_loop import reply, text
 from test_modes import program, says, words
 from test_safety import project  # noqa: F401
 from test_sessions import run_cli
 
+from my_harness import cli
 from my_harness.context import chats_wish, cost_wish, model_wish
-from my_harness.sessions import saved_sessions
+from my_harness.sessions import Session, saved_sessions
 
 
 @pytest.mark.parametrize(
@@ -92,13 +91,31 @@ def test_enter_sends_the_message_to_the_agent(monkeypatch, project, capsys):  # 
     assert "rename our session class" in words(requests[0]) and "/sessions" not in words(requests[0])
 
 
-def test_chats_of_other_folders_are_named(monkeypatch, project, capsys):  # noqa: F811
+def test_a_chat_of_another_folder_opens_there(monkeypatch, project, capsys):  # noqa: F811
     old_chats(monkeypatch)
-    (project / "my other").mkdir()
-    monkeypatch.chdir(project / "my other")
-    requests, _ = program(monkeypatch, [], typed=["open my last chat", "no", "/sessions"])
+    (project / "other").mkdir()
+    monkeypatch.chdir(project / "other")
+    moves = []
+    monkeypatch.setattr(cli, "start_in", lambda folder, chat: moves.append((folder, chat)))
+    typed = ["go back to the chat about the game", "1", "this comes too late"]
+    requests, _ = program(monkeypatch, [], typed=typed)
+    game = next(f for f in saved_sessions(project) if "platform game" in f.read_text())
+    assert moves == [(str(project.resolve()), game.stem)] and not requests
+    Session.open(game).release()  # the lock is free for the new program
+    program(monkeypatch, [], typed=["/sessions", "/sessions here", "/resume 7"])
     out = capsys.readouterr().out
-    assert out.count(f"cd {shlex.quote(str(project.resolve()))} && my-harness -r") == 2 and not requests
+    assert f"[{project.resolve()}]" in out and "No saved chats in this folder" in out and len(moves) == 1
+
+
+def test_a_chat_of_a_deleted_folder_stays_closed(monkeypatch, project, capsys):  # noqa: F811
+    (project / "gone").mkdir()
+    monkeypatch.chdir(project / "gone")
+    old_chats(monkeypatch)
+    monkeypatch.chdir(project)
+    (project / "gone").rmdir()
+    program(monkeypatch, says("still here"), typed=["/resume 1", "hi"])
+    out = capsys.readouterr().out
+    assert "does not exist any more" in out and "still here" in out
 
 
 def test_the_model_knows_the_commands(monkeypatch, project):  # noqa: F811
@@ -135,5 +152,14 @@ def test_the_cost_of_older_chats(monkeypatch, project, capsys):  # noqa: F811
     requests, _ = program(monkeypatch, [], typed=typed)
     out = capsys.readouterr().out
     assert not requests and "$0.3000" in out.split("small")[0]
-    assert f"Folder {project.resolve()}: $0.6000" in out
+    assert f"$0.6000  {project.resolve()}" in out and "$0.9000  all folders" in out
     assert "This chat: " in out and "OpenRouter billed $0.3000" in out and "no chat '7'" in out
+
+
+def test_the_way_back_names_the_folder(monkeypatch, project, capsys):  # noqa: F811
+    monkeypatch.setenv("PWD", str(project))
+    program(monkeypatch, says("a"), typed=["hi"])
+    monkeypatch.setenv("PWD", "/")
+    program(monkeypatch, says("a"), typed=["hi"])
+    first, second = capsys.readouterr().out.split("To continue it, run: ")[1:]
+    assert first.startswith("my-harness -c") and second.startswith(f"cd {project.resolve()} && my-harness -c")

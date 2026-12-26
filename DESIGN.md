@@ -634,7 +634,7 @@ switched to Claude Haiku in the same chat, and Haiku saw that no search had foun
 #### Chats
 
 - **`/new`** starts an empty chat with the same model. It reads `AGENTS.md`, the skills and the memory again.
-- **`/sessions`** lists the chats of this folder, the newest first, with their first prompt as the title.
+- **`/sessions`** lists the chats, the newest first, with their first prompt as the title.
   It shows 20. `/sessions all` shows every one.
 - **`/resume 2`** opens chat 2 of the list that you saw last. The chat gets its own model back, and the
   agent hears what changed in the project since then. A damaged chat does not open, and you stay in the
@@ -697,8 +697,6 @@ Haiku used all of them to plan. Then the harness stopped.
 - **The program now does it itself.** It sees such a wish in your words, searches in what you typed in the
   saved chats, and shows the chats that fit. You type a number. This costs nothing, because no model is asked.
 - **A wrong guess does no harm.** Press Enter, and your message goes to the agent as usual.
-- **Each folder has its own chats.** If the chat is not here, the program names the other folders and the
-  command to open their chats.
 - **The model now knows the commands of the program.** So you can ask "how do I see what I paid?". It cannot
   run the commands. A chat from before this change does not have this list.
 - **What it does not solve:** the search finds only words that you typed yourself, and not the answers. It
@@ -731,9 +729,19 @@ A new terminal window did not know the key, so the program stopped. Now the key 
 
 Each saved chat already held the cost of its requests, but no command showed it.
 
-- **`/cost all`** lists the chats of this folder with their cost, and the sum of each other folder.
+- **`/cost all`** lists the chats of all folders with their cost, and the sum of each folder.
   **`/cost 2`** shows one chat by model: the agent, the judge, the subagents and the summaries.
 - **Normal words work too:** "what did my last session cost?" shows the same list, without a model.
 - **The number is what OpenRouter billed.** Without a bill, it is the price of our list. "More than" means
   that some requests have neither.
 - **What it does not solve:** chats from before step 14 have no costs in them. The full bill is on OpenRouter.
+
+### Later addition: one list for the chats of all folders
+
+`/sessions`, `/resume`, `/cost all` and normal words now cover every folder. The list shows the folder of a chat.
+
+- **If you open a chat of another folder, the program starts again in that folder.** Tools, memory, project
+  rules and safety rules belong to one folder. A new start sets all of them right.
+- **Start options do not come along.** An `--allow` that you gave for one project must not count in another.
+- **If the folder is gone, you see the chat and its cost, but you cannot open it.**
+- **`my-harness -c` and `-r` still use only the folder where you are.**
